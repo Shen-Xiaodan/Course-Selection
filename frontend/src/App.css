@@ -1,0 +1,262 @@
+:root {
+  --primary: #ffb6c1;               /* main theme color */
+  --primary-contrast: #fff;         /* text color on primary background */
+  --muted: #fff5f8;                 /* soft page background */
+  --text: #3a3a3a;                  /* main text color */
+  --accent: #ff85a2;                /* accent buttons or highlights */
+  --border-light: rgba(255, 182, 193, 0.3);
+}
+
+/* Base reset and typography */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
+  color: var(--text);
+}
+
+body, html, #root {
+  height: 100%;
+  background: linear-gradient(180deg, var(--muted) 0%, #fff 100%);
+}
+
+/* Center container */
+.container, .page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+/* Card container */
+.card {
+  width: 100%;
+  max-width: 900px;
+  /* remove fixed tiny height so content is visible and can grow */
+  /* height: 2%; */
+  min-height: 200px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), #fff);
+  border-radius: 16px;
+  box-shadow: 0 6px 24px rgba(255, 146, 170, 0.15);
+  padding: 32px;
+  text-align: center;
+  border: 1px solid var(--border-light);
+  transition: all 0.3s ease;
+  overflow: auto; /* allow inner content scroll if needed */
+}
+
+.card:hover {
+  box-shadow: 0 8px 32px rgba(255, 146, 170, 0.25);
+}
+
+/* Headings */
+h2 {
+  color: #8a2b45;
+  margin-bottom: 16px;
+  font-size: 1.8rem;
+  font-weight: 600;
+}
+
+h3 {
+  color: #6b1f35;
+  margin: 16px 0;
+  font-size: 1.3rem;
+  font-weight: 500;
+}
+
+p {
+  margin: 8px 0 16px 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: #6b1f35;
+}
+
+/* Centered button & form layout */
+.role-buttons, .login-form, .card-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Inputs and buttons */
+input[type="text"],
+input[type="password"],
+input[type="number"] {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fff;
+  min-width: 240px;
+  outline: none;
+  transition: all 0.2s ease;
+}
+
+input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 133, 162, 0.2);
+}
+
+/* Restore moderate button size (like before) */
+/* English comment: restore previous button sizing */
+button {
+  background: var(--primary);
+  border: none;
+  color: var(--primary-contrast);
+  padding: 10px 16px; /* restored */
+  font-size: 1rem; /* restored */
+  border-radius: 8px; /* restored */
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(255, 105, 140, 0.15);
+  font-weight: 500;
+  transition: all 0.18s ease;
+}
+
+button:hover {
+  background: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(255, 105, 140, 0.25);
+}
+
+button.add {
+  background: var(--accent);
+}
+
+/* Links */
+.link {
+  color: #c43b63;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link:hover {
+  color: #a51c4a;
+}
+
+/* Tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+th, td {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  text-align: left;
+}
+
+th {
+  background: #fff0f3;
+  font-weight: 600;
+}
+
+tr:hover {
+  background: rgba(255, 182, 193, 0.05);
+}
+
+/* Lists */
+ul {
+  list-style: none;
+  padding-left: 0;
+  margin-top: 12px;
+  text-align: left;
+}
+
+li {
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+/* display flex */
+.form-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.button-group {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+/* grid layout for menu */
+.menu-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(160px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+/* Admin subpage layout helpers */
+.section {
+  padding: 12px 0;
+  margin: 8px 0;
+  text-align: left;
+}
+
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.course-item, .student-item {
+  background: #fff;
+  border: 1px solid rgba(255, 182, 193, 0.12);
+  padding: 10px;
+  border-radius: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* small spacing for lists inside card */
+.card ul {
+  margin-top: 8px;
+  padding-left: 12px;
+}
+
+/* responsive adjustments */
+@media (max-width: 600px) {
+  .card {
+    padding: 20px;
+    border-radius: 12px;
+  }
+
+  input {
+    min-width: 160px;
+  }
+
+  button {
+    width: 100%;
+    padding: 12px 16px; /* slightly reduce padding on very small screens */
+    font-size: 1rem;
+  }
+
+  .menu-grid {
+    grid-template-columns: 1fr;
+  }
+  .button-group {
+    flex-direction: column;
+    width: 100%;
+  }
+  .button-group button {
+    width: 100%;
+  }
+  .role-buttons.button-group {
+    flex-direction: column;
+    width: 100%;
+  }
+}

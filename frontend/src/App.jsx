@@ -1,0 +1,853 @@
+import { useState } from "react";
+import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
+import "./App.css";
+
+/* -------------------- role selection -------------------- */
+function RoleSelect({ onSelectRole = () => {} }) {
+  const navigate = useNavigate();
+
+  const handleSelect = (role) => {
+    onSelectRole(role);
+    if (role === "student") navigate("/student/login");
+    else navigate("/admin/login");
+  };
+
+  return (
+    <div className="container">
+      <div className="card">
+        <h2>Course Selection System</h2>
+        <p>Select your role:</p>
+        <div className="role-buttons button-group">
+          <button onClick={() => handleSelect("student")}>Student</button>
+          <button onClick={() => handleSelect("admin")}>Administrator</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------- student registration -------------------- */
+function StudentRegister({ onRegister }) {
+  const [student_id, setStudentId] = useState("");
+  const [username, setUsername] = useState("");
+  const [contact, setContact] = useState("");
+  const [password, setPassword] = useState("");
+  const navigate = useNavigate();
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onRegister({ student_id, username, contact, password, selected: [] });
+    alert("Registration successful! Please log in.");
+    navigate("/student/login");
+  };
+
+  return (
+    <div className="container">
+      <div className="card">
+        <h2>Student Registration</h2>
+        <form onSubmit={handleSubmit} className="login-form form-column">
+          <input
+            type="text"
+            placeholder="Username"
+            required
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+          <input
+            type="text"
+            placeholder="Student ID"
+            required
+            value={student_id}
+            onChange={(e) => setStudentId(e.target.value)}
+          />
+          <input
+            type="text"
+            placeholder="Contact Information"
+            value={contact}
+            onChange={(e) => setContact(e.target.value)}
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <div className="button-group">
+            <button type="submit">Register</button>
+            <button type="button" onClick={() => navigate("/student/login")}>Back to Login</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------- login -------------------- */
+function Login({ role, onLogin, students, admins }) {
+  const [student_id, setStudentId] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const navigate = useNavigate();
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+
+    if (role === "student") {
+      const found = students.find(
+        (s) => s.student_id === student_id && s.password === password
+      );
+      if (found) {
+        onLogin(found);
+        navigate("/student/home");
+      } else if (student_id === "sxd" && password === "123") {
+        const loginUser = { student_id, username, password, contact: "", selected: [] };
+        onLogin(loginUser);
+        navigate("/student/home");
+      } else {
+        alert("Invalid student credentials.");
+      }
+    } else {
+      // admin branch: check admins table first (by username or admin_id), then fallback to test account
+      const foundAdmin = (admins || []).find(a =>
+        ((a.username === username) || (a.admin_id === student_id)) && a.password === password
+      );
+      if (foundAdmin) {
+        onLogin(foundAdmin);
+        navigate("/admin/home");
+      } else if ((username === "sxd" || student_id === "sxd") && password === "123") {
+        // test admin fallback
+        const testAdmin = { admin_id: "ADM000", username: "admin", contact: "", password: "123", role: "admin" };
+        onLogin(testAdmin);
+        navigate("/admin/home");
+      } else {
+        alert("Wrong admin credentials. (try sxd / 123)");
+      }
+    }
+  };
+
+  return (
+    <div className="container">
+      <div className="card">
+        <h2>{role === "student" ? "Student Login" : "Administrator Login"}</h2>
+        <form onSubmit={handleSubmit} className="login-form form-column">
+          <input
+            type="text"
+            placeholder={role === "student" ? "Student ID" : "Username"}
+            required
+            value={role === "student" ? student_id : username}
+            onChange={(e) => {
+              // update both student_id and username so test-account and admin both work
+              setStudentId(e.target.value);
+              setUsername(e.target.value);
+            }}
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <div className="button-group">
+            <button type="submit">Login</button>
+            <button type="button" onClick={() => navigate("/")}>Back</button>
+          </div>
+        </form>
+        {role === "student" && (
+          <p style={{ marginTop: 12 }}>
+            No account?{" "}
+            <span className="link" onClick={() => navigate("/student/register")}>
+              Register here
+            </span>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------- student home -------------------- */
+function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
+  const [view, setView] = useState("menu");
+  const [viewHistory, setViewHistory] = useState([]);
+
+  const navigateTo = (next) => {
+    setViewHistory((h) => [...h, view]);
+    setView(next);
+  };
+  const goBack = () => {
+    setViewHistory((h) => {
+      if (h.length === 0) {
+        setView("menu");
+        return [];
+      }
+      const newH = [...h];
+      const last = newH.pop();
+      setView(last || "menu");
+      return newH;
+    });
+  };
+
+  // When student clicks Add, create a pending request instead of instantly enrolling
+  const handleAdd = (course) => {
+    // avoid duplicate pending/enrolled
+    const existing = user.selected.find((c) => c.id === course.id);
+    if (existing && (existing.status === "pending" || existing.status === "enrolled")) {
+      alert("You already requested or enrolled this course.");
+      return;
+    }
+    addRequest(user.username, course);
+  };
+
+  const handleDrop = (courseId) => {
+    // If enrolled or pending, remove selection entry
+    updateStudent({
+      ...user,
+      selected: user.selected.filter((c) => c.id !== courseId),
+    });
+    alert("Course dropped successfully!");
+  };
+
+  const handleUpdateInfo = (newContact) => {
+    updateStudent({ ...user, contact: newContact });
+    alert("Information updated!");
+  };
+
+  return (
+    <div className="page">
+      <div className="card">
+        <h2>Welcome, {user.username}</h2>
+
+        {view === "menu" && (
+          <div className="menu-grid">
+            <button onClick={() => navigateTo("all")}>View All Courses</button>
+            <button onClick={() => navigateTo("selected")}>View Selected Courses</button>
+            <button onClick={() => navigateTo("info")}>Modify Personal Information</button>
+            <button onClick={logout}>Logout</button>
+          </div>
+        )}
+
+        {view === "all" && (
+          <div>
+            <h3>All Courses</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Course ID</th>
+                  <th>Course title</th>
+                  <th>Credits</th>
+                  <th>Time</th>
+                  <th>Location</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allCourses.map((c) => {
+                  const sel = user.selected.find(sc => sc.id === c.id);
+                  const status = sel ? (sel.status || "enrolled") : null;
+                  return (
+                    <tr key={c.id}>
+                      <td>{c.c_id}</td>
+                      <td>{c.name}</td>
+                      <td>{c.credit}</td>
+                      <td>{c.time}</td>
+                      <td>{c.location}</td>
+                      <td>
+                        {status === "pending" && <span>Pending</span>}
+                        {status === "enrolled" && <span>Enrolled</span>}
+                        {status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
+                        {!status && <button onClick={() => handleAdd(c)}>Add</button>}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <div className="button-group" style={{ justifyContent: "space-between", marginTop: 12 }}>
+              <button onClick={goBack}>Back</button>
+              <button onClick={logout}>Logout</button>
+            </div>
+          </div>
+        )}
+
+        {view === "selected" && (
+          <div>
+            <h3>Selected Courses</h3>
+            {user.selected.length === 0 ? (
+              <p>No selected courses.</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Course ID</th>
+                    <th>Course Title</th>
+                    <th>Credits</th>
+                    <th>Time</th>
+                    <th>Location</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {user.selected.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.c_id}</td>
+                      <td>{c.name}</td>
+                      <td>{c.credit}</td>
+                      <td>{c.time}</td>
+                      <td>{c.location}</td>
+                      <td>{c.status || "enrolled"}</td>
+                      <td>
+                        {c.status === "pending" && <button onClick={() => {handleDrop(c.id); }}>Cancel</button>}
+                        {c.status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
+                        {c.status === "enrolled" && <button onClick={() => handleDrop(c.id)}>Drop</button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="button-group" style={{ justifyContent: "space-between", marginTop: 12 }}>
+              <button onClick={goBack}>Back</button>
+              <button onClick={logout}>Logout</button>
+            </div>
+          </div>
+        )}
+
+        {view === "info" && (
+          <ModifyInfo user={user} onSave={handleUpdateInfo} onBack={goBack} logout={logout} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------- personal info edit-student -------------------- */
+function ModifyInfo({ user, onSave, onBack, logout }) {
+  const [name, setName] = useState(user.name || user.username || "");
+  const [contact, setContact] = useState(user.contact || "");
+  const [password, setPassword] = useState(user.password || "");
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    // pass updated fields; caller will merge as needed
+    onSave({ ...user, name, contact, password });
+    onBack();
+  };
+
+  return (
+    <div>
+      <h3>Modify Personal Information</h3>
+      <form onSubmit={handleSubmit} className="form-column">
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Name"
+        />
+        <input
+          type="text"
+          value={contact}
+          onChange={(e) => setContact(e.target.value)}
+          placeholder="Contact Information"
+        />
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Password"
+        />
+        <div className="button-group">
+          <button type="submit">Save</button>
+          <button type="button" onClick={onBack}>Back</button>
+          <button type="button" onClick={logout}>Logout</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* -------------------- admin home -------------------- */
+function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, students, updateStudent, updateAdmin, approveRequest, rejectRequest, logout }) {
+  const [view, setView] = useState("menu");
+  const [viewHistory, setViewHistory] = useState([]);
+  const [editingCourse, setEditingCourse] = useState(null);
+  const [newCourse, setNewCourse] = useState({ name: "", credit: 3, time: "", location: "" });
+  const [selectedCourseId, setSelectedCourseId] = useState(null);
+
+  const navigateTo = (next) => {
+    setViewHistory((h) => [...h, view]);
+    setView(next);
+  };
+  const goBack = () => {
+    setViewHistory((h) => {
+      if (h.length === 0) {
+        setView("menu");
+        return [];
+      }
+      const newH = [...h];
+      const last = newH.pop();
+      setView(last || "menu");
+      return newH;
+    });
+  };
+
+  const startEditCourse = (course) => {
+    setEditingCourse({ ...course });
+    navigateTo("Edit course");
+  };
+
+  const handleEditSubmit = (e) => {
+    e.preventDefault();
+    editCourse(editingCourse);
+    setEditingCourse(null);
+    goBack();
+  };
+
+  const handleAddSubmit = (e) => {
+    e.preventDefault();
+    addCourse(newCourse);
+    setNewCourse({ name: "", credit: 3, time: "", location: "" });
+    goBack();
+  };
+
+  const handleDelete = (id) => {
+    if (window.confirm("Are you sure to delete this course?")) {
+      deleteCourse(id);
+    }
+  };
+
+  // derive pending requests
+  const pendingRequests = students.flatMap(s =>
+    (s.selected || [])
+      .filter(sc => sc.status === "pending")
+      .map(sc => ({ student: s.username, course: sc }))
+  );
+
+  // course detail list for selectedCourseId
+  const courseDetails = (courseId) => {
+    return students
+      .map(s => {
+        const sc = (s.selected || []).find(item => item.id === courseId);
+        if (sc) return { username: s.username, contact: s.contact, status: sc.status || "enrolled" };
+        return null;
+      })
+      .filter(Boolean);
+  };
+
+  return (
+    <div className="page">
+      <div className="card">
+        <h2>Welcome, {user.username} (Admin)</h2>
+
+        {view === "menu" && (
+          <div className="menu-grid">
+            <button onClick={() => navigateTo("Manage courses")}>Manage Courses</button>
+            <button onClick={() => navigateTo("Manage student requests")}>Manage Student Requests</button>
+            <button onClick={() => navigateTo("View registration status")}>View Registration Status</button>
+            <button onClick={() => navigateTo("Edit information")}>Edit account information</button>
+            <button onClick={logout}>Logout</button>
+          </div>
+        )}
+
+        {view === "Manage student requests" && (
+          <div>
+            <h3>Pending Requests</h3>
+            {pendingRequests.length === 0 ? (
+              <p>No pending requests.</p>
+            ) : (
+              <div className="admin-list">
+                {pendingRequests.map((r, idx) => (
+                  <div key={idx} className="course-item">
+                    <div>
+                      <strong>{r.student}</strong> requests <em>{r.course.name}</em>
+                    </div>
+                    <div style={{display:'flex', gap:8}}>
+                      <button onClick={() => { approveRequest(r.student, r.course.id); }}>Approve</button>
+                      <button onClick={() => { rejectRequest(r.student, r.course.id); }}>Reject</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="button-group" style={{ marginTop: 12 }}>
+              <button onClick={goBack}>Back</button>
+              <button onClick={logout}>Logout</button>
+            </div>
+          </div>
+        )}
+
+        {view === "Edit information" && (
+          <div>
+            <h3>Edit Information</h3>
+            <EditAdminInfo
+              user={user}
+              onSave={(newAdminData) => {
+                updateAdmin(newAdminData);
+                goBack();
+              }}
+              onBack={goBack}
+              logout={logout}
+            />
+          </div>
+        )}
+
+        {view === "View registration status" && (
+          <div>
+            <h3>View Registration Status</h3>
+            <p>Total courses: {allCourses.length}</p>
+            <p>Total students: {students.length}</p>
+            <p>Enrollment per course:</p>
+            <ul>
+              {allCourses.map((c) => {
+                // count approved/enrolled only
+                const count = students.reduce((acc, s) => acc + ((s.selected||[]).find(sc => sc.id === c.id && sc.status === 'enrolled') ? 1 : 0), 0);
+                return (
+                  <li key={c.id} className="course-item" style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
+                    <div>
+                      <strong>{c.name}</strong> ({c.c_id}) — {count} enrolled
+                    </div>
+                    <div style={{display:'flex', gap:8}}>
+                      <button onClick={() => { setSelectedCourseId(c.id); navigateTo("Course details"); }}>Details</button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="button-group" style={{ marginTop: 12 }}>
+              <button onClick={goBack}>Back</button>
+              <button onClick={logout}>Logout</button>
+            </div>
+          </div>
+        )}
+
+        {view === "Course details" && selectedCourseId && (
+          <div>
+            <h3>Course Details</h3>
+            <p>Students for course: {allCourses.find(c => c.id === selectedCourseId)?.name}</p>
+            <ul>
+              {courseDetails(selectedCourseId).map((s) => (
+                <li key={s.username} className="student-item">
+                  <div>
+                    <strong>{s.username}</strong> — {s.contact || "no contact"} 
+                  </div>
+                  <div>
+                    <span style={{marginRight:12}}>{s.status}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="button-group" style={{ marginTop: 12 }}>
+              <button onClick={() => { setSelectedCourseId(null); goBack(); }}>Back</button>
+              <button onClick={logout}>Logout</button>
+            </div>
+          </div>
+        )}
+
+        {view === "Manage courses" && (
+          <div>
+            <h3>Manage Courses</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Course ID</th>
+                  <th>Course Title</th>
+                  <th>Credits</th>
+                  <th>Time</th>
+                  <th>Location</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allCourses.map((c) => (
+                  <tr key={c.id}>
+                    <td>{c.c_id}</td>
+                    <td>{c.name}</td>
+                    <td>{c.credit}cr</td>
+                    <td>{c.time}</td>
+                    <td>{c.location}</td>
+                    <td>
+                      <button onClick={() => startEditCourse(c)}>Edit</button>{" "}
+                      <button onClick={() => handleDelete(c.id)}>Delete</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="button-group" style={{ marginTop: 12 }}>
+              <button onClick={() => navigateTo("Add course")} className="add">Add Course</button>
+              <button onClick={goBack}>Back</button>
+              <button onClick={logout}>Logout</button>
+            </div>
+          </div>
+        )}
+
+        {view === "Add course" && (
+          <div>
+            <h3>Add Course</h3>
+            <form onSubmit={handleAddSubmit} className="form-column">
+              <input placeholder="Name" type="text" required value={newCourse.name} onChange={(e) => setNewCourse({ ...newCourse, name: e.target.value })} />
+              <input placeholder="Credits" type="number" required value={newCourse.credit} onChange={(e) => setNewCourse({ ...newCourse, credit: Number(e.target.value) })} />
+              <input placeholder="Time" type="text" value={newCourse.time} onChange={(e) => setNewCourse({ ...newCourse, time: e.target.value })} />
+              <input placeholder="Location" type="text" value={newCourse.location} onChange={(e) => setNewCourse({ ...newCourse, location: e.target.value })} />
+              <div className="button-group" style={{ marginTop: 8 }}>
+                <button type="submit">Add</button>
+                <button type="button" onClick={goBack}>Back</button>
+                <button type="button" onClick={logout}>Logout</button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {view === "Edit course" && editingCourse && (
+          <div>
+            <h3>Edit Course</h3>
+            <form onSubmit={handleEditSubmit} className="form-column">
+              <input placeholder="Name" type="text" required value={editingCourse.name} onChange={(e) => setEditingCourse({ ...editingCourse, name: e.target.value })} />
+              <input placeholder="Credits" type="number" required value={editingCourse.credit} onChange={(e) => setEditingCourse({ ...editingCourse, credit: Number(e.target.value) })} />
+              <input placeholder="Time" type="text" value={editingCourse.time} onChange={(e) => setEditingCourse({ ...editingCourse, time: e.target.value })} />
+              <input placeholder="Location" type="text" value={editingCourse.location} onChange={(e) => setEditingCourse({ ...editingCourse, location: e.target.value })} />
+              <div className="button-group" style={{ marginTop: 8 }}>
+                <button type="submit">Save</button>
+                <button type="button" onClick={() => { setEditingCourse(null); goBack(); }}>Back</button>
+                <button type="button" onClick={logout}>Logout</button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------- edit admin info component -------------------- */
+function EditAdminInfo({ user, onSave, onBack, logout }) {
+  // show and edit admin_id, username, contact, password
+  const [adminId, setAdminId] = useState(user?.admin_id || user?.username || "");
+  const [username, setUsername] = useState(user?.username || "");
+  const [contact, setContact] = useState(user?.contact || "");
+  const [password, setPassword] = useState(user?.password || "");
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSave({ admin_id: adminId, username, contact, password, role: "admin" });
+  };
+
+  return (
+    <div>
+      <form onSubmit={handleSubmit} className="form-column">
+        <input type="text" value={adminId} onChange={(e) => setAdminId(e.target.value)} placeholder="Admin ID" />
+        <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" />
+        <input type="text" value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Contact" />
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" />
+        <div className="button-group">
+          <button type="submit">Save</button>
+          <button type="button" onClick={onBack}>Back</button>
+          <button type="button" onClick={logout}>Logout</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* -------------------- control access -------------------- */
+function ProtectedRoute({ user, role, children }) {
+  if (!user) return <Navigate to="/" />;
+  if (user.role !== role) return <Navigate to="/" />;
+  return children;
+}
+
+/* -------------------- main app -------------------- */
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [students, setStudents] = useState([]);
+  const [admins, setAdmins] = useState([
+    { admin_id: "ADM001", username: "admin", contact: "", password: "1234", role: "admin" }
+  ]);
+  const [allCourses, setAllCourses] = useState([
+    { id: 1, c_id:"CSC3150", name: "Operating Systems", credit: 3, time: "Mon 10:00", location: "Room A" },
+    { id: 2, c_id:"CSC3170", name: "Database Systems", credit: 3, time: "Wed 13:00", location: "Room B" },
+    { id: 3, c_id:"CSC3140", name: "Computer Networks", credit: 3, time: "Fri 15:00", location: "Room C" },
+  ]);
+
+  const navigate = useNavigate();
+
+  const logout = () => {
+    setUser(null);
+    navigate("/");
+  };
+
+  // update admin info in admins table and sync current logged-in user
+  const updateAdmin = (newAdminData) => {
+    setAdmins(prev => prev.map(a => {
+      // match by admin_id or username (prefer admin_id)
+      if ((newAdminData.admin_id && a.admin_id === newAdminData.admin_id) || (a.username === newAdminData.username) || (user && (a.admin_id === user.admin_id || a.username === user.username))) {
+        return { ...a, ...newAdminData };
+      }
+      return a;
+    }));
+    if (user && user.role === "admin") {
+      setUser(prev => ({ ...prev, ...newAdminData }));
+    }
+    alert("Admin info updated (demo).");
+  };
+
+  // add enrollment request: add selected entry with status 'pending' to that student
+  const addRequest = (studentUsername, course) => {
+    setStudents(prev => {
+      const found = prev.find(s => s.username === studentUsername);
+      if (!found) {
+        // student not in list -> create new student record with pending request
+        const newStudent = {
+          username: studentUsername,
+          contact: "",
+          password: "",
+          selected: [{ ...course, status: 'pending' }]
+        };
+        return [...prev, newStudent];
+      } else {
+        // student exists -> append pending request if not duplicate
+        return prev.map(s => {
+          if (s.username !== studentUsername) return s;
+          const exists = (s.selected || []).find(sc => sc.id === course.id);
+          if (exists && (exists.status === 'pending' || exists.status === 'enrolled')) return s;
+          return { ...s, selected: [...(s.selected || []), { ...course, status: 'pending' }] };
+        });
+      }
+    });
+
+    // ensure current logged-in user sees the pending request immediately
+    if (user && user.username === studentUsername) {
+      const exists = (user.selected || []).find(sc => sc.id === course.id);
+      if (!(exists && (exists.status === 'pending' || exists.status === 'enrolled'))) {
+        setUser(prevUser => ({ ...prevUser, selected: [...(prevUser.selected || []), { ...course, status: 'pending' }] }));
+      }
+    }
+    alert("Request submitted (pending).");
+  };
+
+  // approve request -> set status to enrolled
+  const approveRequest = (studentUsername, courseId) => {
+    setStudents(prev => prev.map(s => {
+      if (s.username !== studentUsername) return s;
+      return { ...s, selected: (s.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'enrolled' } : sc) };
+    }));
+    if (user && user.username === studentUsername) {
+      setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'enrolled' } : sc) }));
+    }
+    alert("Request approved.");
+  };
+
+  const rejectRequest = (studentUsername, courseId) => {
+    setStudents(prev => prev.map(s => {
+      if (s.username !== studentUsername) return s;
+      return { ...s, selected: (s.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) };
+    }));
+    if (user && user.username === studentUsername) {
+      setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) }));
+    }
+    alert("Request rejected.");
+  };
+
+  const updateStudent = (updatedUser) => {
+    setUser(updatedUser);
+    setStudents((prev) =>
+      prev.map((s) => (s.username === updatedUser.username ? updatedUser : s))
+    );
+  };
+
+  // prevent duplicate registration
+  const handleRegister = (newStudent) => {
+    setStudents(prev => {
+      const exists = prev.find(s => s.student_id === newStudent.student_id);
+      if (exists) return prev; // ignore duplicate
+      return [...prev, newStudent];
+    });
+  };
+
+  const addCourse = (course) => {
+    const nextId = allCourses.length ? Math.max(...allCourses.map(c => c.id)) + 1 : 1;
+    const newC = { id: nextId, ...course };
+    setAllCourses((prev) => [...prev, newC]);
+    alert("Course added.");
+  };
+
+  const editCourse = (updated) => {
+    setAllCourses((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setStudents((prev) => prev.map(s => ({ ...s, selected: s.selected.map(sc => sc.id === updated.id ? updated : sc) })));
+    if (user && user.role === "student") {
+      const updatedUser = { ...user, selected: user.selected.map(sc => sc.id === updated.id ? updated : sc) };
+      setUser(updatedUser);
+    }
+    alert("Course updated.");
+  };
+
+  const deleteCourse = (id) => {
+    setAllCourses((prev) => prev.filter((c) => c.id !== id));
+    setStudents((prev) => prev.map(s => ({ ...s, selected: s.selected.filter(sc => sc.id !== id) })));
+    if (user && user.role === "student") {
+      const updatedUser = { ...user, selected: user.selected.filter(sc => sc.id !== id) };
+      setUser(updatedUser);
+    }
+    alert("Course deleted.");
+  };
+
+  return (
+    <Routes>
+      <Route path="/" element={<RoleSelect />} />
+      <Route
+        path="/student/register"
+        element={<StudentRegister onRegister={handleRegister} />}
+      />
+      <Route
+        path="/student/login"
+        element={<Login role="student" onLogin={(u) => {
+          // ensure the logging-in student exists in students list (lookup by student_id)
+          const found = students.find(s => s.student_id === u.student_id);
+          if (!found) {
+            const newStudent = {
+              student_id: u.student_id,
+              username: u.username || u.student_id,
+              contact: u.contact || "",
+              password: u.password || "",
+              selected: u.selected || []
+            };
+            setStudents(prev => [...prev, newStudent]);
+            setUser({ ...newStudent, role: "student" });
+          } else {
+            setUser({ ...found, role: "student" });
+          }
+        }} students={students} />}
+      />
+
+      <Route
+        path="/admin/login"
+        element={<Login role="admin" admins={admins} onLogin={(admin) => {
+          if (admin) {
+            setUser({ ...admin, role: "admin" });
+          }
+        }} />}
+      />
+
+      <Route
+        path="/student/home"
+        element={
+          <ProtectedRoute user={user} role="student">
+            <StudentHome user={user} updateStudent={updateStudent} allCourses={allCourses} addRequest={addRequest} logout={logout} />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/home"
+        element={
+          <ProtectedRoute user={user} role="admin">
+            <AdminHome user={user || admins[0]} allCourses={allCourses} addCourse={addCourse} editCourse={editCourse} deleteCourse={deleteCourse} students={students} updateStudent={(s) => {
+              setStudents(prev => prev.map(p => p.username === s.username ? s : p));
+            }} updateAdmin={updateAdmin} approveRequest={approveRequest} rejectRequest={rejectRequest} logout={logout} />
+          </ProtectedRoute>
+        }
+      />
+    </Routes>
+  );
+}
