@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import "./App.css";
+import * as api from "./api";
 
 /* -------------------- role selection -------------------- */
 function RoleSelect({ onSelectRole = () => {} }) {
@@ -34,11 +35,18 @@ function StudentRegister({ onRegister }) {
   const [password, setPassword] = useState("");
   const navigate = useNavigate();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    onRegister({ student_id, username, contact, password, selected: [] });
-    alert("Registration successful! Please log in.");
-    navigate("/student/login");
+    try {
+      const response = await api.studentSignup({ student_id, username, contact, password });
+      console.log("Signup response:", response.data);
+      onRegister({ student_id, username, contact, password, selected: [] });
+      alert("Registration successful! Please log in.");
+      navigate("/student/login");
+    } catch (error) {
+      console.error("Signup error:", error);
+      alert("Registration failed: " + (error.response?.data?.error || error.message));
+    }
   };
 
   return (
@@ -90,38 +98,30 @@ function Login({ role, onLogin, students, admins }) {
   const [password, setPassword] = useState("");
   const navigate = useNavigate();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (role === "student") {
-      const found = students.find(
-        (s) => s.student_id === student_id && s.password === password
-      );
-      if (found) {
-        onLogin(found);
+      try {
+        const response = await api.studentLogin({ student_id, password });
+        console.log("Student login response:", response.data);
+        const loginData = response.data.data;
+        onLogin({ ...loginData, role: "student", selected: [] });
         navigate("/student/home");
-      } else if (student_id === "sxd" && password === "123") {
-        const loginUser = { student_id, username, password, contact: "", selected: [] };
-        onLogin(loginUser);
-        navigate("/student/home");
-      } else {
-        alert("Invalid student credentials.");
+      } catch (error) {
+        console.error("Student login error:", error);
+        alert("Login failed: " + (error.response?.data?.error || error.message));
       }
     } else {
-      // admin branch: check admins table first (by username or admin_id), then fallback to test account
-      const foundAdmin = (admins || []).find(a =>
-        ((a.username === username) || (a.admin_id === student_id)) && a.password === password
-      );
-      if (foundAdmin) {
-        onLogin(foundAdmin);
+      try {
+        const response = await api.adminLogin({ admin_id: student_id, username, password });
+        console.log("Admin login response:", response.data);
+        const loginData = response.data.data;
+        onLogin({ ...loginData, role: "admin" });
         navigate("/admin/home");
-      } else if ((username === "sxd" || student_id === "sxd") && password === "123") {
-        // test admin fallback
-        const testAdmin = { admin_id: "ADM000", username: "admin", contact: "", password: "123", role: "admin" };
-        onLogin(testAdmin);
-        navigate("/admin/home");
-      } else {
-        alert("Wrong admin credentials. (try sxd / 123)");
+      } catch (error) {
+        console.error("Admin login error:", error);
+        alert("Login failed: " + (error.response?.data?.error || error.message));
       }
     }
   };
@@ -694,60 +694,83 @@ export default function App() {
   };
 
   // add enrollment request: add selected entry with status 'pending' to that student
-  const addRequest = (studentUsername, course) => {
-    setStudents(prev => {
-      const found = prev.find(s => s.username === studentUsername);
-      if (!found) {
-        // student not in list -> create new student record with pending request
-        const newStudent = {
-          username: studentUsername,
-          contact: "",
-          password: "",
-          selected: [{ ...course, status: 'pending' }]
-        };
-        return [...prev, newStudent];
-      } else {
-        // student exists -> append pending request if not duplicate
-        return prev.map(s => {
-          if (s.username !== studentUsername) return s;
-          const exists = (s.selected || []).find(sc => sc.id === course.id);
-          if (exists && (exists.status === 'pending' || exists.status === 'enrolled')) return s;
-          return { ...s, selected: [...(s.selected || []), { ...course, status: 'pending' }] };
-        });
-      }
-    });
+  const addRequest = async (studentUsername, course) => {
+    try {
+      const studentId = user?.student_id || studentUsername;
+      await api.addRequest(studentId, course.id);
 
-    // ensure current logged-in user sees the pending request immediately
-    if (user && user.username === studentUsername) {
-      const exists = (user.selected || []).find(sc => sc.id === course.id);
-      if (!(exists && (exists.status === 'pending' || exists.status === 'enrolled'))) {
-        setUser(prevUser => ({ ...prevUser, selected: [...(prevUser.selected || []), { ...course, status: 'pending' }] }));
+      setStudents(prev => {
+        const found = prev.find(s => s.username === studentUsername);
+        if (!found) {
+          const newStudent = {
+            username: studentUsername,
+            contact: "",
+            password: "",
+            selected: [{ ...course, status: 'pending' }]
+          };
+          return [...prev, newStudent];
+        } else {
+          return prev.map(s => {
+            if (s.username !== studentUsername) return s;
+            const exists = (s.selected || []).find(sc => sc.id === course.id);
+            if (exists && (exists.status === 'pending' || exists.status === 'enrolled')) return s;
+            return { ...s, selected: [...(s.selected || []), { ...course, status: 'pending' }] };
+          });
+        }
+      });
+
+      if (user && user.username === studentUsername) {
+        const exists = (user.selected || []).find(sc => sc.id === course.id);
+        if (!(exists && (exists.status === 'pending' || exists.status === 'enrolled'))) {
+          setUser(prevUser => ({ ...prevUser, selected: [...(prevUser.selected || []), { ...course, status: 'pending' }] }));
+        }
       }
+      alert("Request submitted (pending).");
+    } catch (error) {
+      console.error("Add request error:", error);
+      alert("Failed to submit request: " + (error.response?.data?.error || error.message));
     }
-    alert("Request submitted (pending).");
   };
 
   // approve request -> set status to enrolled
-  const approveRequest = (studentUsername, courseId) => {
-    setStudents(prev => prev.map(s => {
-      if (s.username !== studentUsername) return s;
-      return { ...s, selected: (s.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'enrolled' } : sc) };
-    }));
-    if (user && user.username === studentUsername) {
-      setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'enrolled' } : sc) }));
+  const approveRequest = async (studentUsername, courseId) => {
+    try {
+      const student = students.find(s => s.username === studentUsername);
+      const studentId = student?.student_id || studentUsername;
+      await api.approveRequest(studentId, courseId);
+
+      setStudents(prev => prev.map(s => {
+        if (s.username !== studentUsername) return s;
+        return { ...s, selected: (s.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'enrolled' } : sc) };
+      }));
+      if (user && user.username === studentUsername) {
+        setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'enrolled' } : sc) }));
+      }
+      alert("Request approved.");
+    } catch (error) {
+      console.error("Approve request error:", error);
+      alert("Failed to approve request: " + (error.response?.data?.error || error.message));
     }
-    alert("Request approved.");
   };
 
-  const rejectRequest = (studentUsername, courseId) => {
-    setStudents(prev => prev.map(s => {
-      if (s.username !== studentUsername) return s;
-      return { ...s, selected: (s.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) };
-    }));
-    if (user && user.username === studentUsername) {
-      setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) }));
+  const rejectRequest = async (studentUsername, courseId) => {
+    try {
+      const student = students.find(s => s.username === studentUsername);
+      const studentId = student?.student_id || studentUsername;
+      await api.rejectRequest(studentId, courseId);
+
+      setStudents(prev => prev.map(s => {
+        if (s.username !== studentUsername) return s;
+        return { ...s, selected: (s.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) };
+      }));
+      if (user && user.username === studentUsername) {
+        setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) }));
+      }
+      alert("Request rejected.");
+    } catch (error) {
+      console.error("Reject request error:", error);
+      alert("Failed to reject request: " + (error.response?.data?.error || error.message));
     }
-    alert("Request rejected.");
   };
 
   const updateStudent = (updatedUser) => {
@@ -766,31 +789,49 @@ export default function App() {
     });
   };
 
-  const addCourse = (course) => {
-    const nextId = allCourses.length ? Math.max(...allCourses.map(c => c.id)) + 1 : 1;
-    const newC = { id: nextId, ...course };
-    setAllCourses((prev) => [...prev, newC]);
-    alert("Course added.");
+  const addCourse = async (course) => {
+    try {
+      const nextId = allCourses.length ? Math.max(...allCourses.map(c => c.id)) + 1 : 1;
+      const courseData = { id: nextId, ...course, c_id: course.c_id || `CSC${nextId}` };
+      await api.addCourse(courseData);
+      setAllCourses((prev) => [...prev, courseData]);
+      alert("Course added.");
+    } catch (error) {
+      console.error("Add course error:", error);
+      alert("Failed to add course: " + (error.response?.data?.error || error.message));
+    }
   };
 
-  const editCourse = (updated) => {
-    setAllCourses((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    setStudents((prev) => prev.map(s => ({ ...s, selected: s.selected.map(sc => sc.id === updated.id ? updated : sc) })));
-    if (user && user.role === "student") {
-      const updatedUser = { ...user, selected: user.selected.map(sc => sc.id === updated.id ? updated : sc) };
-      setUser(updatedUser);
+  const editCourse = async (updated) => {
+    try {
+      await api.editCourse(updated);
+      setAllCourses((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setStudents((prev) => prev.map(s => ({ ...s, selected: s.selected.map(sc => sc.id === updated.id ? updated : sc) })));
+      if (user && user.role === "student") {
+        const updatedUser = { ...user, selected: user.selected.map(sc => sc.id === updated.id ? updated : sc) };
+        setUser(updatedUser);
+      }
+      alert("Course updated.");
+    } catch (error) {
+      console.error("Edit course error:", error);
+      alert("Failed to update course: " + (error.response?.data?.error || error.message));
     }
-    alert("Course updated.");
   };
 
-  const deleteCourse = (id) => {
-    setAllCourses((prev) => prev.filter((c) => c.id !== id));
-    setStudents((prev) => prev.map(s => ({ ...s, selected: s.selected.filter(sc => sc.id !== id) })));
-    if (user && user.role === "student") {
-      const updatedUser = { ...user, selected: user.selected.filter(sc => sc.id !== id) };
-      setUser(updatedUser);
+  const deleteCourse = async (id) => {
+    try {
+      await api.deleteCourse(id);
+      setAllCourses((prev) => prev.filter((c) => c.id !== id));
+      setStudents((prev) => prev.map(s => ({ ...s, selected: s.selected.filter(sc => sc.id !== id) })));
+      if (user && user.role === "student") {
+        const updatedUser = { ...user, selected: user.selected.filter(sc => sc.id !== id) };
+        setUser(updatedUser);
+      }
+      alert("Course deleted.");
+    } catch (error) {
+      console.error("Delete course error:", error);
+      alert("Failed to delete course: " + (error.response?.data?.error || error.message));
     }
-    alert("Course deleted.");
   };
 
   return (
