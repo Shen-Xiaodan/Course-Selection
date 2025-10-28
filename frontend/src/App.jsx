@@ -200,13 +200,28 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
     addRequest(user.username, course);
   };
 
-  const handleDrop = (courseId) => {
-    // If enrolled or pending, remove selection entry
-    updateStudent({
-      ...user,
-      selected: user.selected.filter((c) => c.id !== courseId),
-    });
-    alert("Course dropped successfully!");
+  const handleDrop = async (courseId) => {
+    try {
+      // Find the course to get c_id
+      const course = user.selected.find(c => c.id === courseId);
+      if (!course) {
+        alert("Course not found!");
+        return;
+      }
+
+      const studentId = user?.student_id;
+      await api.dropCourse(studentId, course.c_id);
+
+      // If enrolled or pending, remove selection entry
+      updateStudent({
+        ...user,
+        selected: user.selected.filter((c) => c.id !== courseId),
+      });
+      alert("Course dropped successfully!");
+    } catch (error) {
+      console.error("Drop course error:", error);
+      alert("Failed to drop course: " + (error.response?.data?.error || error.message));
+    }
   };
 
   const handleUpdateInfo = (newContact) => {
@@ -464,8 +479,8 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
                       <strong>{r.student}</strong> requests <em>{r.course.name}</em>
                     </div>
                     <div style={{display:'flex', gap:8}}>
-                      <button onClick={() => { approveRequest(r.student, r.course.id); }}>Approve</button>
-                      <button onClick={() => { rejectRequest(r.student, r.course.id); }}>Reject</button>
+                      <button onClick={() => { approveRequest(r.student, r.course.c_id); }}>Approve</button>
+                      <button onClick={() => { rejectRequest(r.student, r.course.c_id); }}>Reject</button>
                     </div>
                   </div>
                 ))}
@@ -707,7 +722,7 @@ export default function App() {
   const addRequest = async (studentUsername, course) => {
     try {
       const studentId = user?.student_id || studentUsername;
-      await api.addRequest(studentId, course.id);
+      await api.addRequest(studentId, course.c_id);
 
       setStudents(prev => {
         const found = prev.find(s => s.username === studentUsername);
@@ -743,18 +758,18 @@ export default function App() {
   };
 
   // approve request -> set status to enrolled
-  const approveRequest = async (studentUsername, courseId) => {
+  const approveRequest = async (studentUsername, cId) => {
     try {
       const student = students.find(s => s.username === studentUsername);
       const studentId = student?.student_id || studentUsername;
-      await api.approveRequest(studentId, courseId);
+      await api.approveRequest(studentId, cId);
 
       setStudents(prev => prev.map(s => {
         if (s.username !== studentUsername) return s;
-        return { ...s, selected: (s.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'enrolled' } : sc) };
+        return { ...s, selected: (s.selected || []).map(sc => sc.c_id === cId ? { ...sc, status: 'enrolled' } : sc) };
       }));
       if (user && user.username === studentUsername) {
-        setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'enrolled' } : sc) }));
+        setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.c_id === cId ? { ...sc, status: 'enrolled' } : sc) }));
       }
       alert("Request approved.");
     } catch (error) {
@@ -763,15 +778,15 @@ export default function App() {
     }
   };
 
-  const rejectRequest = async (studentUsername, courseId) => {
+  const rejectRequest = async (studentUsername, cId) => {
     try {
       const student = students.find(s => s.username === studentUsername);
       const studentId = student?.student_id || studentUsername;
-      await api.rejectRequest(studentId, courseId);
+      await api.rejectRequest(studentId, cId);
 
       setStudents(prev => prev.map(s => {
         if (s.username !== studentUsername) return s;
-        return { ...s, selected: (s.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) };
+        return { ...s, selected: (s.selected || []).map(sc => sc.c_id === cId ? { ...sc, status: 'rejected' } : sc) };
       }));
       if (user && user.username === studentUsername) {
         setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) }));

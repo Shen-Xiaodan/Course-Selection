@@ -54,18 +54,18 @@ export const deleteCourse = (courseId) => {
 };
 
 // 添加选课请求
-export const addRequest = (studentId, courseId) => {
-  return API.post('/addRequest', { student_id: studentId, course_id: courseId });
+export const addRequest = (studentId, cId) => {
+  return API.post('/addRequest', { student_id: studentId, c_id: cId });
 };
 
 // 批准请求
-export const approveRequest = (studentId, courseId) => {
-  return API.post('/approveRequest', { student_id: studentId, course_id: courseId });
+export const approveRequest = (studentId, cId) => {
+  return API.post('/approveRequest', { student_id: studentId, c_id: cId });
 };
 
 // 拒绝请求
-export const rejectRequest = (studentId, courseId) => {
-  return API.post('/rejectRequest', { student_id: studentId, course_id: courseId });
+export const rejectRequest = (studentId, cId) => {
+  return API.post('/rejectRequest', { student_id: studentId, c_id: cId });
 };
 
 // 退课

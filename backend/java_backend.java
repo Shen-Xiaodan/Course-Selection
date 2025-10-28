@@ -182,7 +182,7 @@ public class java_backend {
                 if ("DELETE".equals(exchange.getRequestMethod())) {
                     try {
                         String query = exchange.getRequestURI().getQuery();
-                        int course_id = Integer.parseInt(getQueryParam(query, "course_id"));
+                        int course_id = Integer.parseInt(getQueryParam(query, "c_id"));
                         deleteCourse(course_id);
                         sendResponse(exchange, 200, toJson(Map.of("message", "Delete course successful")));
                     } catch (Exception e) {
@@ -219,8 +219,8 @@ public class java_backend {
                     try {
                         String body = readRequestBody(exchange);
                         String student_id = extractJsonString(body, "student_id");
-                        int course_id = extractJsonInt(body, "course_id");
-                        addRequest(student_id, course_id);
+                        String c_id = extractJsonString(body, "c_id");
+                        addRequest(student_id, c_id);
                         sendResponse(exchange, 201, toJson(Map.of("message", "Request added successfully")));
                     } catch (Exception e) {
                         sendResponse(exchange, 500, toJson(Map.of("message", "Add request failed", "error", e.getMessage())));
@@ -236,8 +236,8 @@ public class java_backend {
                     try {
                         String body = readRequestBody(exchange);
                         String student_id = extractJsonString(body, "student_id");
-                        int course_id = extractJsonInt(body, "course_id");
-                        approveRequest(student_id, course_id);
+                        String c_id = extractJsonString(body, "c_id");
+                        approveRequest(student_id, c_id);
                         sendResponse(exchange, 200, toJson(Map.of("message", "Request approved successfully")));
                     } catch (Exception e) {
                         sendResponse(exchange, 500, toJson(Map.of("message", "Approve request failed", "error", e.getMessage())));
@@ -253,8 +253,8 @@ public class java_backend {
                     try {
                         String body = readRequestBody(exchange);
                         String student_id = extractJsonString(body, "student_id");
-                        int course_id = extractJsonInt(body, "course_id");
-                        rejectRequest(student_id, course_id);
+                        String c_id = extractJsonString(body, "c_id");
+                        rejectRequest(student_id, c_id);
                         sendResponse(exchange, 200, toJson(Map.of("message", "Request rejected successfully")));
                     } catch (Exception e) {
                         sendResponse(exchange, 500, toJson(Map.of("message", "Reject request failed", "error", e.getMessage())));
@@ -270,8 +270,8 @@ public class java_backend {
                     try {
                         String body = readRequestBody(exchange);
                         String student_id = extractJsonString(body, "student_id");
-                        int course_id = extractJsonInt(body, "course_id");
-                        dropCourse(student_id, course_id);
+                        String c_id = extractJsonString(body, "c_id");
+                        dropCourse(student_id, c_id);
                         sendResponse(exchange, 200, toJson(Map.of("message", "Course dropped successfully")));
                     } catch (Exception e) {
                         sendResponse(exchange, 500, toJson(Map.of("message", "Drop course failed", "error", e.getMessage())));
@@ -839,13 +839,13 @@ public class java_backend {
     }
 
     //add request
-    public static void addRequest(String student_id, int course_id) throws SQLException {
+    public static void addRequest(String student_id, String c_id) throws SQLException {
         //insert into request table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "INSERT INTO course_applications (student_id, course_id, status) VALUES (?, ?, ?)";
+            String sql = "INSERT INTO course_applications (student_id, c_id, status) VALUES (?, ?, ?)";
             PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
             stmt.setString(1, student_id);
-            stmt.setInt(2, course_id);
+            stmt.setString(2, c_id);
             stmt.setString(3, "pending");
             int affectedRows = stmt.executeUpdate();
             if (affectedRows == 0) {
@@ -855,14 +855,14 @@ public class java_backend {
     }
 
     //approve request
-    public static void approveRequest(String student_id, int course_id) throws SQLException {
+    public static void approveRequest(String student_id, String c_id) throws SQLException {
         //update request table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "UPDATE course_applications SET status = ? WHERE student_id = ? AND course_id = ?";
+            String sql = "UPDATE course_applications SET status = ? WHERE student_id = ? AND c_id = ?";
             PreparedStatement stmt = conn.prepareStatement(sql);
             stmt.setString(1, "enrolled");
             stmt.setString(2, student_id);
-            stmt.setInt(3, course_id);
+            stmt.setString(3, c_id);
             int affectedRows = stmt.executeUpdate();
             if (affectedRows == 0) {
                 throw new SQLException("Approving request failed, no rows affected.");
@@ -871,14 +871,14 @@ public class java_backend {
     }
 
     //reject request
-    public static void rejectRequest(String student_id, int course_id) throws SQLException {
+    public static void rejectRequest(String student_id, String c_id) throws SQLException {
         //update request table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "UPDATE course_applications SET status = ? WHERE student_id = ? AND course_id = ?";
+            String sql = "UPDATE course_applications SET status = ? WHERE student_id = ? AND c_id = ?";
             PreparedStatement stmt = conn.prepareStatement(sql);
             stmt.setString(1, "rejected");
             stmt.setString(2, student_id);
-            stmt.setInt(3, course_id);
+            stmt.setString(3, c_id);
             int affectedRows = stmt.executeUpdate();
             if (affectedRows == 0) {
                 throw new SQLException("Rejecting request failed, no rows affected.");
@@ -887,13 +887,13 @@ public class java_backend {
     }
 
     //drop course
-    public static void dropCourse(String student_id, int course_id) throws SQLException {
+    public static void dropCourse(String student_id, String c_id) throws SQLException {
         //delete from request table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "DELETE FROM student_course WHERE student_id = ? AND course_id = ?";
+            String sql = "DELETE FROM course_applications WHERE student_id = ? AND c_id = ?";
             PreparedStatement stmt = conn.prepareStatement(sql);
             stmt.setString(1, student_id);
-            stmt.setInt(2, course_id);
+            stmt.setString(2, c_id);
             int affectedRows = stmt.executeUpdate();
             if (affectedRows == 0) {
                 throw new SQLException("Dropping course failed, no rows affected.");
@@ -939,7 +939,7 @@ public class java_backend {
     public static List<Student> getStudentInSelectedCourse(int course_id) throws SQLException {
         //select from student table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "SELECT * FROM students WHERE student_id IN (SELECT student_id FROM requests WHERE course_id = ? AND status = ?)";
+            String sql = "SELECT * FROM students WHERE student_id IN (SELECT student_id FROM requests WHERE c_id = ? AND status = ?)";
             PreparedStatement stmt = conn.prepareStatement(sql);
             stmt.setInt(1, course_id);
             stmt.setString(2, "enrolled");
