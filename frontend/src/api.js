@@ -1,8 +1,12 @@
 import axios from 'axios';
 
 // 创建 axios 实例，基础 URL 指向后端
+// 在开发环境中使用相对路径，利用 vite 代理
+// 在生产环境中使用完整 URL
 const API = axios.create({
-  baseURL: 'http://localhost:8080/api/v1',
+  baseURL: process.env.NODE_ENV === 'production'
+    ? 'http://localhost:8080/api/v1'
+    : '/api/v1',
   headers: {
     'Content-Type': 'application/json',
   },

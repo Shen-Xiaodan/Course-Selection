@@ -665,13 +665,23 @@ export default function App() {
   const [admins, setAdmins] = useState([
     { admin_id: "ADM001", username: "admin", contact: "", password: "1234", role: "admin" }
   ]);
-  const [allCourses, setAllCourses] = useState([
-    { id: 1, c_id:"CSC3150", name: "Operating Systems", credit: 3, time: "Mon 10:00", location: "Room A" },
-    { id: 2, c_id:"CSC3170", name: "Database Systems", credit: 3, time: "Wed 13:00", location: "Room B" },
-    { id: 3, c_id:"CSC3140", name: "Computer Networks", credit: 3, time: "Fri 15:00", location: "Room C" },
-  ]);
+  const [allCourses, setAllCourses] = useState([]);
 
   const navigate = useNavigate();
+
+  // Fetch all courses from database on app initialization
+  useEffect(() => {
+    const fetchCourses = async () => {
+      try {
+        const response = await api.getAllCourses();
+        setAllCourses(response.data);
+      } catch (error) {
+        console.error("Failed to fetch courses:", error);
+        // Keep empty array if fetch fails
+      }
+    };
+    fetchCourses();
+  }, []);
 
   const logout = () => {
     setUser(null);

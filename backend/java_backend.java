@@ -74,6 +74,17 @@ public class java_backend {
             server = HttpServer.create(new InetSocketAddress(FRONTEND_PORT), 0);
             System.out.println("Server started on port " + FRONTEND_PORT);
 
+            // Handle OPTIONS requests for CORS preflight
+            server.createContext("/api/v1/", exchange -> {
+                if ("OPTIONS".equals(exchange.getRequestMethod())) {
+                    exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+                    exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+                    exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+                    exchange.sendResponseHeaders(204, -1);
+                    exchange.close();
+                }
+            });
+
             // Signup endpoint
             server.createContext("/api/v1/signup", exchange -> {
                 if ("POST".equals(exchange.getRequestMethod())) {
@@ -633,7 +644,7 @@ public class java_backend {
     public static Student signup(Student student) throws SQLException {
         //insert into student table
         Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
-        String sql = "INSERT INTO student (student_id, username, contact, password) VALUES (?, ?, ?, ?)";
+        String sql = "INSERT INTO students (student_id, username, contact, password) VALUES (?, ?, ?, ?)";
         PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
             stmt.setString(1, student.getStudent_id());
             stmt.setString(2, student.getUsername());
@@ -831,7 +842,7 @@ public class java_backend {
     public static void addRequest(String student_id, int course_id) throws SQLException {
         //insert into request table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "INSERT INTO requests (student_id, course_id, status) VALUES (?, ?, ?)";
+            String sql = "INSERT INTO course_applications (student_id, course_id, status) VALUES (?, ?, ?)";
             PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
             stmt.setString(1, student_id);
             stmt.setInt(2, course_id);

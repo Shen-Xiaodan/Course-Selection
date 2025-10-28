@@ -17,7 +17,7 @@ cd "$SCRIPT_DIR/backend"
 # 检查是否已编译
 if [ ! -f "java_backend.class" ]; then
     echo "   编译 Java 代码..."
-    javac java_backend.java
+    javac -cp mysql-connector-j-9.5.0/mysql-connector-j-9.5.0.jar java_backend.java
     if [ $? -ne 0 ]; then
         echo "✗ 编译失败"
         exit 1
@@ -25,7 +25,7 @@ if [ ! -f "java_backend.class" ]; then
 fi
 
 echo "   启动 Java 服务器..."
-java java_backend &
+java -cp ".:mysql-connector-j-9.5.0/mysql-connector-j-9.5.0.jar" java_backend &
 BACKEND_PID=$!
 echo "✓ 后端服务已启动 (PID: $BACKEND_PID)"
 
