@@ -103,18 +103,38 @@ public class java_backend {
 
             // Student login endpoint
             server.createContext("/api/v1/student_login", exchange -> {
+                if ("OPTIONS".equals(exchange.getRequestMethod())) {
+                    exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+                    exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+                    exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+                    exchange.sendResponseHeaders(204, -1);
+                    exchange.close();
+                    return;
+                }
+                
                 if ("POST".equals(exchange.getRequestMethod())) {
                     try {
                         String body = readRequestBody(exchange);
                         Student login_student = parseStudent(body);
                         Map<String, Object> result = student_login(login_student);
+                        
                         if((Boolean)result.get("success")) {
-                            sendResponse(exchange, 200, toJson(Map.of("message", "Login successful", "data", result.get("student"))));
+                            sendResponse(exchange, 200, toJson(Map.of(
+                                "message", "Login successful",
+                                "data", result.get("data")
+                            )));
                         } else {
-                            sendResponse(exchange, 401, toJson(Map.of("message", "Login failed", "error", result.get("error"))));
+                            sendResponse(exchange, 401, toJson(Map.of(
+                                "message", "Login failed",
+                                "error", result.get("error")
+                            )));
                         }
                     } catch (Exception e) {
-                        sendResponse(exchange, 500, toJson(Map.of("message", "Login failed", "error", e.getMessage())));
+                        e.printStackTrace();
+                        sendResponse(exchange, 500, toJson(Map.of(
+                            "message", "Login failed",
+                            "error", e.getMessage()
+                        )));
                     }
                 } else {
                     sendResponse(exchange, 405, "Method not allowed");
@@ -182,7 +202,7 @@ public class java_backend {
                 if ("DELETE".equals(exchange.getRequestMethod())) {
                     try {
                         String query = exchange.getRequestURI().getQuery();
-                        int course_id = Integer.parseInt(getQueryParam(query, "c_id"));
+                        String course_id = getQueryParam(query, "c_id");
                         deleteCourse(course_id);
                         sendResponse(exchange, 200, toJson(Map.of("message", "Delete course successful")));
                     } catch (Exception e) {
@@ -313,6 +333,35 @@ public class java_backend {
                 }
             });
 
+            // 新增：获取学生所有课程状态接口
+            server.createContext("/api/v1/getStudentCourses", exchange -> {
+                if ("GET".equals(exchange.getRequestMethod())) {
+                    try {
+                        String student_id = getQueryParam(exchange.getRequestURI().getQuery(), "student_id");
+                        List<Map<String, Object>> courseStatus = getStudentCourses(student_id);
+                        sendResponse(exchange, 200, toJson(courseStatus));
+                    } catch (Exception e) {
+                        sendResponse(exchange, 500, toJson(Map.of("message", "Get student courses failed", "error", e.getMessage())));
+                    }
+                } else {
+                    sendResponse(exchange, 405, "Method not allowed");
+                }
+            });
+
+            // 新增：获取所有待处理申请接口
+            server.createContext("/api/v1/getPendingRequests", exchange -> {
+                if ("GET".equals(exchange.getRequestMethod())) {
+                    try {
+                        List<Map<String, Object>> pendingRequests = getPendingRequests();
+                        sendResponse(exchange, 200, toJson(pendingRequests));
+                    } catch (Exception e) {
+                        sendResponse(exchange, 500, toJson(Map.of("message", "Get pending requests failed", "error", e.getMessage())));
+                    }
+                } else {
+                    sendResponse(exchange, 405, "Method not allowed");
+                }
+            });
+
             server.setExecutor(null);
             server.start();
             System.out.println("Server is running...");
@@ -335,14 +384,24 @@ public class java_backend {
     }
 
     private static void sendResponse(HttpExchange exchange, int statusCode, String response) throws IOException {
-        exchange.getResponseHeaders().set("Content-Type", "application/json");
-        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-        exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
-        exchange.sendResponseHeaders(statusCode, response.getBytes().length);
-        OutputStream os = exchange.getResponseBody();
-        os.write(response.getBytes());
-        os.close();
+        try {
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+            exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+            exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+            
+            // 先设置response headers
+            exchange.sendResponseHeaders(statusCode, response.getBytes().length);
+            
+            // 使用try-with-resources确保流被正确关闭
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(response.getBytes());
+                os.flush();
+            }
+        } catch (Exception e) {
+            System.err.println("Error sending response: " + e.getMessage());
+            throw e;
+        }
     }
 
     private static String getQueryParam(String query, String param) {
@@ -662,28 +721,33 @@ public class java_backend {
 
     //student login
     public static Map<String, Object> student_login(Student student) throws SQLException {
-        //select from student table
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
+        Connection conn = null;
+        PreparedStatement checkStmt = null;
+        PreparedStatement loginStmt = null;
+        ResultSet checkRs = null;
+        ResultSet loginRs = null;
+        
+        try {
+            conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+            
             // First check if student exists
             String checkSql = "SELECT * FROM students WHERE student_id = ?";
-            PreparedStatement checkStmt = conn.prepareStatement(checkSql);
+            checkStmt = conn.prepareStatement(checkSql);
             checkStmt.setString(1, student.getStudent_id());
-            ResultSet checkRs = checkStmt.executeQuery();
+            checkRs = checkStmt.executeQuery();
 
             if (!checkRs.next()) {
-                // Student doesn't exist
                 return Map.of("success", false, "error", "Account does not exist. Please register first.");
             }
 
             // Student exists, now check password
             String loginSql = "SELECT * FROM students WHERE student_id = ? AND password = ?";
-            PreparedStatement loginStmt = conn.prepareStatement(loginSql);
+            loginStmt = conn.prepareStatement(loginSql);
             loginStmt.setString(1, student.getStudent_id());
             loginStmt.setString(2, student.getPassword());
-            ResultSet loginRs = loginStmt.executeQuery();
+            loginRs = loginStmt.executeQuery();
 
             if (loginRs.next()) {
-                // Password correct
                 Student loggedStudent = new Student(
                     loginRs.getString("student_id"),
                     loginRs.getString("username"),
@@ -692,17 +756,30 @@ public class java_backend {
                     null,
                     "student"
                 );
-                return Map.of("success", true, "student", loggedStudent);
+                
+                // Get student's course applications
+                List<Map<String, Object>> courseStatus = getStudentCourses(student.getStudent_id());
+                
+                Map<String, Object> responseData = new HashMap<>();
+                responseData.put("student", loggedStudent);
+                responseData.put("courseStatus", courseStatus);
+                
+                return Map.of("success", true, "data", responseData);
             } else {
-                // Password incorrect
                 return Map.of("success", false, "error", "Wrong password");
             }
+        } finally {
+            // 确保所有资源都被正确关闭
+            if (loginRs != null) try { loginRs.close(); } catch (SQLException e) { }
+            if (checkRs != null) try { checkRs.close(); } catch (SQLException e) { }
+            if (loginStmt != null) try { loginStmt.close(); } catch (SQLException e) { }
+            if (checkStmt != null) try { checkStmt.close(); } catch (SQLException e) { }
+            if (conn != null) try { conn.close(); } catch (SQLException e) { }
         }
     }
 
     //admin login
     public static Map<String, Object> admin_login(Admin admin) throws SQLException {
-        //select from admin table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
             // First check if admin exists
             String checkSql = "SELECT * FROM admins WHERE admin_id = ?";
@@ -731,7 +808,15 @@ public class java_backend {
                     loginRs.getString("password"),
                     "admin"
                 );
-                return Map.of("success", true, "admin", loggedAdmin);
+                
+                // 获取所有待处理的申请
+                List<Map<String, Object>> pendingRequests = getPendingRequests();
+                
+                Map<String, Object> responseData = new HashMap<>();
+                responseData.put("admin", loggedAdmin);
+                responseData.put("pendingRequests", pendingRequests);
+                
+                return Map.of("success", true, "data", responseData);
             } else {
                 // Password incorrect
                 return Map.of("success", false, "error", "Wrong password");
@@ -825,12 +910,12 @@ public class java_backend {
     }
 
     //delete course
-    public static void deleteCourse(int id) throws SQLException {
+    public static void deleteCourse(String c_id) throws SQLException {
         //delete from course table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "DELETE FROM courses WHERE id = ?";
+            String sql = "DELETE FROM courses WHERE c_id = ?";
             PreparedStatement stmt = conn.prepareStatement(sql);
-            stmt.setInt(1, id);
+            stmt.setString(1, c_id);
             int affectedRows = stmt.executeUpdate();
             if (affectedRows == 0) {
                 throw new SQLException("Deleting course failed, no rows affected.");
@@ -840,16 +925,32 @@ public class java_backend {
 
     //add request
     public static void addRequest(String student_id, String c_id) throws SQLException {
-        //insert into request table
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "INSERT INTO course_applications (student_id, c_id, status) VALUES (?, ?, ?)";
-            PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
-            stmt.setString(1, student_id);
-            stmt.setString(2, c_id);
-            stmt.setString(3, "pending");
-            int affectedRows = stmt.executeUpdate();
-            if (affectedRows == 0) {
-                throw new SQLException("Creating request failed, no rows affected.");
+            // 先检查是否已存在相同的申请
+            String checkSql = "SELECT status FROM course_applications WHERE student_id = ? AND c_id = ?";
+            PreparedStatement checkStmt = conn.prepareStatement(checkSql);
+            checkStmt.setString(1, student_id);
+            checkStmt.setString(2, c_id);
+            ResultSet rs = checkStmt.executeQuery();
+            
+            if (rs.next()) {
+                String status = rs.getString("status");
+                if ("pending".equals(status) || "enrolled".equals(status)) {
+                    throw new SQLException("Request already exists");
+                }
+                // 如果是rejected状态，则更新为pending
+                String updateSql = "UPDATE course_applications SET status = 'pending' WHERE student_id = ? AND c_id = ?";
+                PreparedStatement updateStmt = conn.prepareStatement(updateSql);
+                updateStmt.setString(1, student_id);
+                updateStmt.setString(2, c_id);
+                updateStmt.executeUpdate();
+            } else {
+                // 如果不存在，则插入新申请
+                String insertSql = "INSERT INTO course_applications (student_id, c_id, status) VALUES (?, ?, 'pending')";
+                PreparedStatement insertStmt = conn.prepareStatement(insertSql);
+                insertStmt.setString(1, student_id);
+                insertStmt.setString(2, c_id);
+                insertStmt.executeUpdate();
             }
         }
     }
@@ -949,6 +1050,61 @@ public class java_backend {
                 students.add(new Student(rs.getString("student_id"), rs.getString("username"), rs.getString("contact"), rs.getString("password"), null, "student"));
             }
             return students;
+        }
+    }
+
+    // 新增：获取学生的所有课程状态
+    public static List<Map<String, Object>> getStudentCourses(String student_id) throws SQLException {
+        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
+            String sql = "SELECT c.*, ca.status " +
+                        "FROM courses c " +
+                        "LEFT JOIN course_applications ca " +
+                        "ON c.c_id = ca.c_id " +
+                        "AND ca.student_id = ?";
+            
+            PreparedStatement stmt = conn.prepareStatement(sql);
+            stmt.setString(1, student_id);
+            ResultSet rs = stmt.executeQuery();
+            
+            List<Map<String, Object>> courses = new ArrayList<>();
+            while (rs.next()) {
+                Map<String, Object> course = new HashMap<>();
+                course.put("id", rs.getInt("id"));
+                course.put("c_id", rs.getString("c_id"));
+                course.put("name", rs.getString("name"));
+                course.put("credit", rs.getInt("credit"));
+                course.put("time", rs.getString("time"));
+                course.put("location", rs.getString("location"));
+                course.put("status", rs.getString("status"));
+                courses.add(course);
+            }
+            return courses;
+        }
+    }
+
+    // 新增：获取所有待处理的申请
+    public static List<Map<String, Object>> getPendingRequests() throws SQLException {
+        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
+            String sql = "SELECT ca.*, s.username as student_name, c.name as course_name " +
+                        "FROM course_applications ca " +
+                        "JOIN students s ON ca.student_id = s.student_id " +
+                        "JOIN courses c ON ca.c_id = c.c_id " +
+                        "WHERE ca.status = 'pending'";
+            
+            Statement stmt = conn.createStatement();
+            ResultSet rs = stmt.executeQuery(sql);
+            
+            List<Map<String, Object>> requests = new ArrayList<>();
+            while (rs.next()) {
+                Map<String, Object> request = new HashMap<>();
+                request.put("student_id", rs.getString("student_id"));
+                request.put("student_name", rs.getString("student_name"));
+                request.put("c_id", rs.getString("c_id"));
+                request.put("course_name", rs.getString("course_name"));
+                request.put("status", rs.getString("status"));
+                requests.add(request);
+            }
+            return requests;
         }
     }
 }

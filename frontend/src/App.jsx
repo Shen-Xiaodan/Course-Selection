@@ -94,7 +94,8 @@ function StudentRegister({ onRegister }) {
 /* -------------------- login -------------------- */
 function Login({ role, onLogin, students, admins }) {
   const [student_id, setStudentId] = useState("");
-  const [username, setUsername] = useState("");
+  const [admin_id, setAdminId] = useState("");
+  //const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const navigate = useNavigate();
 
@@ -106,7 +107,14 @@ function Login({ role, onLogin, students, admins }) {
         const response = await api.studentLogin({ student_id, password });
         console.log("Student login response:", response.data);
         const loginData = response.data.data;
-        onLogin({ ...loginData, role: "student", selected: [] });
+        // 使用后端返回的课程状态初始化selected数组
+        const courseStatus = loginData.courseStatus || [];
+        const studentData = {
+          ...loginData.student,
+          role: "student",
+          selected: courseStatus.filter(c => c.status) // 只保留有状态的课程
+        };
+        onLogin(studentData);
         navigate("/student/home");
       } catch (error) {
         console.error("Student login error:", error);
@@ -114,10 +122,12 @@ function Login({ role, onLogin, students, admins }) {
       }
     } else {
       try {
-        const response = await api.adminLogin({ admin_id: student_id, username, password });
+        const response = await api.adminLogin({ admin_id, password });
         console.log("Admin login response:", response.data);
         const loginData = response.data.data;
-        onLogin({ ...loginData, role: "admin" });
+        // 解构出admin数据和pendingRequests
+        const { admin, pendingRequests } = loginData;
+        onLogin({ ...admin, role: "admin", pendingRequests });
         navigate("/admin/home");
       } catch (error) {
         console.error("Admin login error:", error);
@@ -133,13 +143,13 @@ function Login({ role, onLogin, students, admins }) {
         <form onSubmit={handleSubmit} className="login-form form-column">
           <input
             type="text"
-            placeholder={role === "student" ? "Student ID" : "Username"}
+            placeholder={role === "student" ? "Student ID" : "Admin ID"}
             required
-            value={role === "student" ? student_id : username}
+            value={role === "student" ? student_id : admin_id}
             onChange={(e) => {
               // update both student_id and username so test-account and admin both work
               setStudentId(e.target.value);
-              setUsername(e.target.value);
+              setAdminId(e.target.value);
             }}
           />
           <input
@@ -171,33 +181,50 @@ function Login({ role, onLogin, students, admins }) {
 function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
   const [view, setView] = useState("menu");
   const [viewHistory, setViewHistory] = useState([]);
+  const [studentCourses, setStudentCourses] = useState([]);
 
-  const navigateTo = (next) => {
-    setViewHistory((h) => [...h, view]);
-    setView(next);
+  // 获取学生选课状态的函数
+  const fetchStudentCourses = async () => {
+    try {
+      const response = await api.getStudentCourses(user.student_id);
+      setStudentCourses(response.data);
+      // 更新用户的selected数组
+      updateStudent({
+        ...user,
+        selected: response.data.filter(c => c.status) // 只保留有状态的课程
+      });
+    } catch (error) {
+      console.error("Failed to fetch student courses:", error);
+    }
   };
-  const goBack = () => {
-    setViewHistory((h) => {
-      if (h.length === 0) {
-        setView("menu");
-        return [];
-      }
-      const newH = [...h];
-      const last = newH.pop();
-      setView(last || "menu");
-      return newH;
-    });
-  };
+
+  useEffect(() => {
+    fetchStudentCourses();
+    // 每5秒刷新一次课程状态
+    const intervalId = setInterval(fetchStudentCourses, 5000);
+    return () => clearInterval(intervalId);
+  }, [user.student_id]);
 
   // When student clicks Add, create a pending request instead of instantly enrolling
-  const handleAdd = (course) => {
+  const handleAdd = async (course) => {
     // avoid duplicate pending/enrolled
-    const existing = user.selected.find((c) => c.id === course.id);
+    const existing = studentCourses.find((c) => c.c_id === course.c_id);
     if (existing && (existing.status === "pending" || existing.status === "enrolled")) {
       alert("You already requested or enrolled this course.");
       return;
     }
-    addRequest(user.username, course);
+    
+    try {
+      await addRequest(user.student_id, course);
+      // 立即更新本地状态
+      setStudentCourses(prev => [
+        ...prev,
+        { ...course, status: 'pending' }
+      ]);
+    } catch (error) {
+      console.error("Add request error:", error);
+      alert("Failed to add request: " + error.message);
+    }
   };
 
   const handleDrop = async (courseId) => {
@@ -236,9 +263,9 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
 
         {view === "menu" && (
           <div className="menu-grid">
-            <button onClick={() => navigateTo("all")}>View All Courses</button>
-            <button onClick={() => navigateTo("selected")}>View Selected Courses</button>
-            <button onClick={() => navigateTo("info")}>Modify Personal Information</button>
+            <button onClick={() => setView("all")}>View All Courses</button>
+            <button onClick={() => setView("selected")}>View Selected Courses</button>
+            <button onClick={() => setView("info")}>Modify Personal Information</button>
             <button onClick={logout}>Logout</button>
           </div>
         )}
@@ -259,8 +286,8 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
               </thead>
               <tbody>
                 {allCourses.map((c) => {
-                  const sel = user.selected.find(sc => sc.id === c.id);
-                  const status = sel ? (sel.status || "enrolled") : null;
+                  const sel = studentCourses.find(sc => sc.c_id === c.c_id);
+                  const status = sel ? sel.status : null;
                   return (
                     <tr key={c.id}>
                       <td>{c.c_id}</td>
@@ -270,7 +297,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
                       <td>{c.location}</td>
                       <td>
                         {status === "pending" && <span>Pending</span>}
-                        {status === "enrolled" && <span>Enrolled</span>}
+                        {(status === "enrolled" || status === "approved") && <span>Enrolled</span>}
                         {status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
                         {!status && <button onClick={() => handleAdd(c)}>Add</button>}
                       </td>
@@ -280,7 +307,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
               </tbody>
             </table>
             <div className="button-group" style={{ justifyContent: "space-between", marginTop: 12 }}>
-              <button onClick={goBack}>Back</button>
+              <button onClick={() => setView("menu")}>Back</button>
               <button onClick={logout}>Logout</button>
             </div>
           </div>
@@ -312,11 +339,11 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
                       <td>{c.credit}</td>
                       <td>{c.time}</td>
                       <td>{c.location}</td>
-                      <td>{c.status || "enrolled"}</td>
+                      <td>{(c.status === 'approved' ? 'enrolled' : c.status) || "enrolled"}</td>
                       <td>
                         {c.status === "pending" && <button onClick={() => {handleDrop(c.id); }}>Cancel</button>}
                         {c.status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
-                        {c.status === "enrolled" && <button onClick={() => handleDrop(c.id)}>Drop</button>}
+                        {(c.status === "enrolled" || c.status === "approved") && <button onClick={() => handleDrop(c.id)}>Drop</button>}
                       </td>
                     </tr>
                   ))}
@@ -324,14 +351,14 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
               </table>
             )}
             <div className="button-group" style={{ justifyContent: "space-between", marginTop: 12 }}>
-              <button onClick={goBack}>Back</button>
+              <button onClick={() => setView("menu")}>Back</button>
               <button onClick={logout}>Logout</button>
             </div>
           </div>
         )}
 
         {view === "info" && (
-          <ModifyInfo user={user} onSave={handleUpdateInfo} onBack={goBack} logout={logout} />
+          <ModifyInfo user={user} onSave={handleUpdateInfo} onBack={() => setView("menu")} logout={logout} />
         )}
       </div>
     </div>
@@ -390,6 +417,28 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
   const [editingCourse, setEditingCourse] = useState(null);
   const [newCourse, setNewCourse] = useState({ name: "", credit: 3, time: "", location: "" });
   const [selectedCourseId, setSelectedCourseId] = useState(null);
+  const [pendingRequests, setPendingRequests] = useState(user.pendingRequests || []);
+
+  // 获取所有待处理的请求
+  useEffect(() => {
+    const fetchPendingRequests = async () => {
+      try {
+        const response = await api.getPendingRequests();
+        setPendingRequests(response.data);
+      } catch (error) {
+        console.error("Failed to fetch pending requests:", error);
+      }
+    };
+    
+    // 如果没有初始数据，则获取
+    if (!user.pendingRequests) {
+      fetchPendingRequests();
+    }
+    
+    // 定期刷新待处理请求
+    const intervalId = setInterval(fetchPendingRequests, 10000);
+    return () => clearInterval(intervalId);
+  }, [user.pendingRequests]);
 
   const navigateTo = (next) => {
     setViewHistory((h) => [...h, view]);
@@ -433,22 +482,17 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
     }
   };
 
-  // derive pending requests
-  const pendingRequests = students.flatMap(s =>
-    (s.selected || [])
-      .filter(sc => sc.status === "pending")
-      .map(sc => ({ student: s.username, course: sc }))
-  );
+  // 更新审批后重新获取待处理请求
+  const handleApprove = async (student, courseId) => {
+    await approveRequest(student, courseId);
+    const response = await api.getPendingRequests();
+    setPendingRequests(response.data);
+  };
 
-  // course detail list for selectedCourseId
-  const courseDetails = (courseId) => {
-    return students
-      .map(s => {
-        const sc = (s.selected || []).find(item => item.id === courseId);
-        if (sc) return { username: s.username, contact: s.contact, status: sc.status || "enrolled" };
-        return null;
-      })
-      .filter(Boolean);
+  const handleReject = async (student, courseId) => {
+    await rejectRequest(student, courseId);
+    const response = await api.getPendingRequests();
+    setPendingRequests(response.data);
   };
 
   return (
@@ -476,11 +520,15 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
                 {pendingRequests.map((r, idx) => (
                   <div key={idx} className="course-item">
                     <div>
-                      <strong>{r.student}</strong> requests <em>{r.course.name}</em>
+                      <strong>{r.student_name}</strong> requests <em>{r.course_name}</em>
                     </div>
                     <div style={{display:'flex', gap:8}}>
-                      <button onClick={() => { approveRequest(r.student, r.course.c_id); }}>Approve</button>
-                      <button onClick={() => { rejectRequest(r.student, r.course.c_id); }}>Reject</button>
+                      <button onClick={() => handleApprove(r.student_id, r.c_id)}>
+                        Approve
+                      </button>
+                      <button onClick={() => handleReject(r.student_id, r.c_id)}>
+                        Reject
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -678,9 +726,10 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [students, setStudents] = useState([]);
   const [admins, setAdmins] = useState([
-    { admin_id: "ADM001", username: "admin", contact: "", password: "1234", role: "admin" }
+    //{ admin_id: "ADM001", username: "admin", contact: "", password: "1234", role: "admin" }
   ]);
   const [allCourses, setAllCourses] = useState([]);
+  
 
   const navigate = useNavigate();
 
@@ -719,16 +768,16 @@ export default function App() {
   };
 
   // add enrollment request: add selected entry with status 'pending' to that student
-  const addRequest = async (studentUsername, course) => {
+  const addRequest = async (studentId, course) => {
     try {
-      const studentId = user?.student_id || studentUsername;
       await api.addRequest(studentId, course.c_id);
-
+      // 直接更新前端状态，不等待后端响应
       setStudents(prev => {
-        const found = prev.find(s => s.username === studentUsername);
+        const found = prev.find(s => s.student_id === studentId);
         if (!found) {
           const newStudent = {
-            username: studentUsername,
+            student_id: studentId,
+            username: studentId,
             contact: "",
             password: "",
             selected: [{ ...course, status: 'pending' }]
@@ -736,19 +785,21 @@ export default function App() {
           return [...prev, newStudent];
         } else {
           return prev.map(s => {
-            if (s.username !== studentUsername) return s;
-            const exists = (s.selected || []).find(sc => sc.id === course.id);
-            if (exists && (exists.status === 'pending' || exists.status === 'enrolled')) return s;
-            return { ...s, selected: [...(s.selected || []), { ...course, status: 'pending' }] };
+            if (s.student_id !== studentId) return s;
+            return {
+              ...s,
+              selected: [...(s.selected || []), { ...course, status: 'pending' }]
+            };
           });
         }
       });
 
-      if (user && user.username === studentUsername) {
-        const exists = (user.selected || []).find(sc => sc.id === course.id);
-        if (!(exists && (exists.status === 'pending' || exists.status === 'enrolled'))) {
-          setUser(prevUser => ({ ...prevUser, selected: [...(prevUser.selected || []), { ...course, status: 'pending' }] }));
-        }
+      // 如果是当前用户，也更新用户状态
+      if (user && user.student_id === studentId) {
+        setUser(prevUser => ({
+          ...prevUser,
+          selected: [...(prevUser.selected || []), { ...course, status: 'pending' }]
+        }));
       }
       alert("Request submitted (pending).");
     } catch (error) {
@@ -758,18 +809,29 @@ export default function App() {
   };
 
   // approve request -> set status to enrolled
-  const approveRequest = async (studentUsername, cId) => {
+  const approveRequest = async (studentId, courseId) => {
     try {
-      const student = students.find(s => s.username === studentUsername);
-      const studentId = student?.student_id || studentUsername;
-      await api.approveRequest(studentId, cId);
-
+      await api.approveRequest(studentId, courseId);
+      // 更新本地状态
       setStudents(prev => prev.map(s => {
-        if (s.username !== studentUsername) return s;
-        return { ...s, selected: (s.selected || []).map(sc => sc.c_id === cId ? { ...sc, status: 'enrolled' } : sc) };
+        if (s.student_id === studentId) {
+          return {
+            ...s,
+            selected: (s.selected || []).map(sc => 
+              sc.c_id === courseId ? { ...sc, status: 'approved' } : sc
+            )
+          };
+        }
+        return s;
       }));
-      if (user && user.username === studentUsername) {
-        setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.c_id === cId ? { ...sc, status: 'enrolled' } : sc) }));
+      
+      if (user && user.student_id === studentId) {
+        setUser(u => ({
+          ...u,
+          selected: (u.selected || []).map(sc =>
+            sc.c_id === courseId ? { ...sc, status: 'approved' } : sc
+          )
+        }));
       }
       alert("Request approved.");
     } catch (error) {
@@ -778,18 +840,28 @@ export default function App() {
     }
   };
 
-  const rejectRequest = async (studentUsername, cId) => {
+  const rejectRequest = async (studentId, courseId) => {
     try {
-      const student = students.find(s => s.username === studentUsername);
-      const studentId = student?.student_id || studentUsername;
-      await api.rejectRequest(studentId, cId);
-
+      await api.rejectRequest(studentId, courseId);
       setStudents(prev => prev.map(s => {
-        if (s.username !== studentUsername) return s;
-        return { ...s, selected: (s.selected || []).map(sc => sc.c_id === cId ? { ...sc, status: 'rejected' } : sc) };
+        if (s.student_id === studentId) {
+          return {
+            ...s,
+            selected: (s.selected || []).map(sc =>
+              sc.c_id === courseId ? { ...sc, status: 'rejected' } : sc
+            )
+          };
+        }
+        return s;
       }));
-      if (user && user.username === studentUsername) {
-        setUser(u => ({ ...u, selected: (u.selected || []).map(sc => sc.id === courseId ? { ...sc, status: 'rejected' } : sc) }));
+      
+      if (user && user.student_id === studentId) {
+        setUser(u => ({
+          ...u,
+          selected: (u.selected || []).map(sc =>
+            sc.c_id === courseId ? { ...sc, status: 'rejected' } : sc
+          )
+        }));
       }
       alert("Request rejected.");
     } catch (error) {
@@ -809,8 +881,8 @@ export default function App() {
   const handleRegister = (newStudent) => {
     setStudents(prev => {
       const exists = prev.find(s => s.student_id === newStudent.student_id);
-      if (exists) return prev; // ignore duplicate
-      return [...prev, newStudent];
+      if (exists) return prev;
+      return [...prev, { ...newStudent, selected: [] }]; // 确保 selected 数组初始化
     });
   };
 
@@ -847,9 +919,16 @@ export default function App() {
     try {
       await api.deleteCourse(id);
       setAllCourses((prev) => prev.filter((c) => c.id !== id));
-      setStudents((prev) => prev.map(s => ({ ...s, selected: s.selected.filter(sc => sc.id !== id) })));
+      setStudents((prev) => prev.map(s => ({
+        ...s,
+        selected: (s.selected || []).filter(sc => sc.id !== id)
+      })));
+      
       if (user && user.role === "student") {
-        const updatedUser = { ...user, selected: user.selected.filter(sc => sc.id !== id) };
+        const updatedUser = {
+          ...user,
+          selected: (user.selected || []).filter(sc => sc.id !== id)
+        };
         setUser(updatedUser);
       }
       alert("Course deleted.");
@@ -869,21 +948,23 @@ export default function App() {
       <Route
         path="/student/login"
         element={<Login role="student" onLogin={(u) => {
-          // ensure the logging-in student exists in students list (lookup by student_id)
-          const found = students.find(s => s.student_id === u.student_id);
-          if (!found) {
-            const newStudent = {
-              student_id: u.student_id,
-              username: u.username || u.student_id,
-              contact: u.contact || "",
-              password: u.password || "",
-              selected: u.selected || []
-            };
-            setStudents(prev => [...prev, newStudent]);
-            setUser({ ...newStudent, role: "student" });
-          } else {
-            setUser({ ...found, role: "student" });
-          }
+          // 直接使用登录时获取的课程状态
+          const newStudent = {
+            student_id: u.student_id,
+            username: u.username || u.student_id,
+            contact: u.contact || "",
+            password: u.password || "",
+            selected: u.selected || [],
+            role: "student"
+          };
+          setStudents(prev => {
+            const exists = prev.find(s => s.student_id === u.student_id);
+            if (!exists) {
+              return [...prev, newStudent];
+            }
+            return prev.map(s => s.student_id === u.student_id ? newStudent : s);
+          });
+          setUser(newStudent);
         }} students={students} />}
       />
 
