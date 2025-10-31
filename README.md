@@ -1,1 +1,1 @@
-This is a course project of CSC3170 from CUHKSZ.
+This is a course project from CUHKSZ.
