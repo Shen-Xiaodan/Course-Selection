@@ -137,10 +137,18 @@ button.add {
 }
 
 /* Tables */
+.table-container {
+  max-height: 500px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 182, 193, 0.2);
+  border-radius: 8px;
+  margin: 16px 0;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
-  margin: 16px 0;
+  margin: 0;
   border-radius: 8px;
   overflow: hidden;
 }
@@ -154,10 +162,32 @@ th, td {
 th {
   background: #fff0f3;
   font-weight: 600;
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 tr:hover {
   background: rgba(255, 182, 193, 0.05);
+}
+
+/* Scrollable list container */
+.scrollable-list {
+  max-height: 500px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 182, 193, 0.2);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 16px 0;
+}
+
+.scrollable-list ul {
+  margin-top: 0;
+  padding-left: 0;
+}
+
+.scrollable-list li {
+  padding: 8px 0;
 }
 
 /* Lists */

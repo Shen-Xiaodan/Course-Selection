@@ -126,7 +126,10 @@ function Login({ role, onLogin, students, admins }) {
         console.log("Admin login response:", response.data);
         const loginData = response.data.data;
         // 解构出admin数据和pendingRequests
-        const { admin, pendingRequests } = loginData;
+        const { admin, pendingRequests = [] } = loginData || {};
+        if (!admin) {
+          throw new Error("Invalid response data from server");
+        }
         onLogin({ ...admin, role: "admin", pendingRequests });
         navigate("/admin/home");
       } catch (error) {
@@ -251,9 +254,15 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
     }
   };
 
-  const handleUpdateInfo = (newContact) => {
-    updateStudent({ ...user, contact: newContact });
-    alert("Information updated!");
+  const handleUpdateInfo = async (newUserData) => {
+    try {
+      await api.updateStudent(newUserData);
+      updateStudent(newUserData);
+      alert("Information updated!");
+    } catch (error) {
+      console.error("Update student error:", error);
+      alert("Failed to update information: " + (error.response?.data?.error || error.message));
+    }
   };
 
   return (
@@ -273,39 +282,41 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
         {view === "all" && (
           <div>
             <h3>All Courses</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Course ID</th>
-                  <th>Course title</th>
-                  <th>Credits</th>
-                  <th>Time</th>
-                  <th>Location</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allCourses.map((c) => {
-                  const sel = studentCourses.find(sc => sc.c_id === c.c_id);
-                  const status = sel ? sel.status : null;
-                  return (
-                    <tr key={c.id}>
-                      <td>{c.c_id}</td>
-                      <td>{c.name}</td>
-                      <td>{c.credit}</td>
-                      <td>{c.time}</td>
-                      <td>{c.location}</td>
-                      <td>
-                        {status === "pending" && <span>Pending</span>}
-                        {(status === "enrolled" || status === "approved") && <span>Enrolled</span>}
-                        {status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
-                        {!status && <button onClick={() => handleAdd(c)}>Add</button>}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <div className="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Course ID</th>
+                    <th>Course title</th>
+                    <th>Credits</th>
+                    <th>Time</th>
+                    <th>Location</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allCourses.map((c) => {
+                    const sel = studentCourses.find(sc => sc.c_id === c.c_id);
+                    const status = sel ? sel.status : null;
+                    return (
+                      <tr key={c.id}>
+                        <td>{c.c_id}</td>
+                        <td>{c.name}</td>
+                        <td>{c.credit}</td>
+                        <td>{c.time}</td>
+                        <td>{c.location}</td>
+                        <td>
+                          {status === "pending" && <span>Pending</span>}
+                          {(status === "enrolled" || status === "approved") && <span>Enrolled</span>}
+                          {status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
+                          {!status && <button onClick={() => handleAdd(c)}>Add</button>}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
             <div className="button-group" style={{ justifyContent: "space-between", marginTop: 12 }}>
               <button onClick={() => setView("menu")}>Back</button>
               <button onClick={logout}>Logout</button>
@@ -369,13 +380,24 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
 function ModifyInfo({ user, onSave, onBack, logout }) {
   const [name, setName] = useState(user.name || user.username || "");
   const [contact, setContact] = useState(user.contact || "");
-  const [password, setPassword] = useState(user.password || "");
+  const [password, setPassword] = useState("");  // 修改为空字符串，避免显示已加密的密码
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    // pass updated fields; caller will merge as needed
-    onSave({ ...user, name, contact, password });
-    onBack();
+    try {
+      const updatedData = {
+        student_id: user.student_id,  // 添加student_id
+        username: name,  // 使用name作为username
+        contact: contact,
+        password: password || user.password  // 如果没有新密码则保持原密码
+      };
+      await api.updateStudent(updatedData);
+      onSave(updatedData);
+      alert("Information updated successfully!");
+    } catch (error) {
+      console.error("Update error:", error);
+      alert("Failed to update information: " + error.message);
+    }
   };
 
   return (
@@ -424,21 +446,21 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
     const fetchPendingRequests = async () => {
       try {
         const response = await api.getPendingRequests();
-        setPendingRequests(response.data);
+        if (response.data) {
+          setPendingRequests(response.data);
+        }
       } catch (error) {
         console.error("Failed to fetch pending requests:", error);
       }
     };
     
-    // 如果没有初始数据，则获取
-    if (!user.pendingRequests) {
-      fetchPendingRequests();
-    }
+    // 立即获取一次
+    fetchPendingRequests();
     
-    // 定期刷新待处理请求
+    // 每10秒刷新一次
     const intervalId = setInterval(fetchPendingRequests, 10000);
     return () => clearInterval(intervalId);
-  }, [user.pendingRequests]);
+  }, []); // 移除 user.pendingRequests 依赖
 
   const navigateTo = (next) => {
     setViewHistory((h) => [...h, view]);
@@ -483,16 +505,30 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
   };
 
   // 更新审批后重新获取待处理请求
-  const handleApprove = async (student, courseId) => {
-    await approveRequest(student, courseId);
-    const response = await api.getPendingRequests();
-    setPendingRequests(response.data);
+  const handleApprove = async (student_id, c_id) => {
+    try {
+      await approveRequest(student_id, c_id);
+      // 重新获取待处理请求
+      const response = await api.getPendingRequests();
+      setPendingRequests(response.data || []);
+      alert("Request approved successfully!");
+    } catch (error) {
+      console.error("Approve error:", error);
+      alert("Failed to approve request: " + error.message);
+    }
   };
 
-  const handleReject = async (student, courseId) => {
-    await rejectRequest(student, courseId);
-    const response = await api.getPendingRequests();
-    setPendingRequests(response.data);
+  const handleReject = async (student_id, c_id) => {
+    try {
+      await rejectRequest(student_id, c_id);
+      // 重新获取待处理请求
+      const response = await api.getPendingRequests();
+      setPendingRequests(response.data || []);
+      alert("Request rejected successfully!");
+    } catch (error) {
+      console.error("Reject error:", error);
+      alert("Failed to reject request: " + error.message);
+    }
   };
 
   return (
@@ -516,22 +552,24 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
             {pendingRequests.length === 0 ? (
               <p>No pending requests.</p>
             ) : (
-              <div className="admin-list">
-                {pendingRequests.map((r, idx) => (
-                  <div key={idx} className="course-item">
-                    <div>
-                      <strong>{r.student_name}</strong> requests <em>{r.course_name}</em>
+              <div className="scrollable-list">
+                <div className="admin-list">
+                  {pendingRequests.map((r, idx) => (
+                    <div key={idx} className="course-item">
+                      <div>
+                        <strong>{r.student_name}</strong> requests <em>{r.course_name}</em>
+                      </div>
+                      <div style={{display:'flex', gap:8}}>
+                        <button onClick={() => handleApprove(r.student_id, r.c_id)}>
+                          Approve
+                        </button>
+                        <button onClick={() => handleReject(r.student_id, r.c_id)}>
+                          Reject
+                        </button>
+                      </div>
                     </div>
-                    <div style={{display:'flex', gap:8}}>
-                      <button onClick={() => handleApprove(r.student_id, r.c_id)}>
-                        Approve
-                      </button>
-                      <button onClick={() => handleReject(r.student_id, r.c_id)}>
-                        Reject
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             )}
             <div className="button-group" style={{ marginTop: 12 }}>
@@ -562,22 +600,24 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
             <p>Total courses: {allCourses.length}</p>
             <p>Total students: {students.length}</p>
             <p>Enrollment per course:</p>
-            <ul>
-              {allCourses.map((c) => {
-                // count approved/enrolled only
-                const count = students.reduce((acc, s) => acc + ((s.selected||[]).find(sc => sc.id === c.id && sc.status === 'enrolled') ? 1 : 0), 0);
-                return (
-                  <li key={c.id} className="course-item" style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
-                    <div>
-                      <strong>{c.name}</strong> ({c.c_id}) — {count} enrolled
-                    </div>
-                    <div style={{display:'flex', gap:8}}>
-                      <button onClick={() => { setSelectedCourseId(c.id); navigateTo("Course details"); }}>Details</button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="scrollable-list">
+              <ul>
+                {allCourses.map((c) => {
+                  // count approved/enrolled only
+                  const count = students.reduce((acc, s) => acc + ((s.selected||[]).find(sc => sc.id === c.id && sc.status === 'enrolled') ? 1 : 0), 0);
+                  return (
+                    <li key={c.id} className="course-item" style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
+                      <div>
+                        <strong>{c.name}</strong> ({c.c_id}) — {count} enrolled
+                      </div>
+                      <div style={{display:'flex', gap:8}}>
+                        <button onClick={() => { setSelectedCourseId(c.id); navigateTo("Course details"); }}>Details</button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
             <div className="button-group" style={{ marginTop: 12 }}>
               <button onClick={goBack}>Back</button>
               <button onClick={logout}>Logout</button>
@@ -589,18 +629,20 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
           <div>
             <h3>Course Details</h3>
             <p>Students for course: {allCourses.find(c => c.id === selectedCourseId)?.name}</p>
-            <ul>
-              {courseDetails(selectedCourseId).map((s) => (
-                <li key={s.username} className="student-item">
-                  <div>
-                    <strong>{s.username}</strong> — {s.contact || "no contact"} 
-                  </div>
-                  <div>
-                    <span style={{marginRight:12}}>{s.status}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <div className="scrollable-list">
+              <ul>
+                {courseDetails(selectedCourseId).map((s) => (
+                  <li key={s.username} className="student-item">
+                    <div>
+                      <strong>{s.username}</strong> — {s.contact || "no contact"}
+                    </div>
+                    <div>
+                      <span style={{marginRight:12}}>{s.status}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
             <div className="button-group" style={{ marginTop: 12 }}>
               <button onClick={() => { setSelectedCourseId(null); goBack(); }}>Back</button>
               <button onClick={logout}>Logout</button>
@@ -611,33 +653,35 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
         {view === "Manage courses" && (
           <div>
             <h3>Manage Courses</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Course ID</th>
-                  <th>Course Title</th>
-                  <th>Credits</th>
-                  <th>Time</th>
-                  <th>Location</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allCourses.map((c) => (
-                  <tr key={c.id}>
-                    <td>{c.c_id}</td>
-                    <td>{c.name}</td>
-                    <td>{c.credit}cr</td>
-                    <td>{c.time}</td>
-                    <td>{c.location}</td>
-                    <td>
-                      <button onClick={() => startEditCourse(c)}>Edit</button>{" "}
-                      <button onClick={() => handleDelete(c.id)}>Delete</button>
-                    </td>
+            <div className="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Course ID</th>
+                    <th>Course Title</th>
+                    <th>Credits</th>
+                    <th>Time</th>
+                    <th>Location</th>
+                    <th>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {allCourses.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.c_id}</td>
+                      <td>{c.name}</td>
+                      <td>{c.credit}cr</td>
+                      <td>{c.time}</td>
+                      <td>{c.location}</td>
+                      <td>
+                        <button onClick={() => startEditCourse(c)}>Edit</button>{" "}
+                        <button onClick={() => handleDelete(c.id)}>Delete</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <div className="button-group" style={{ marginTop: 12 }}>
               <button onClick={() => navigateTo("Add course")} className="add">Add Course</button>
               <button onClick={goBack}>Back</button>
@@ -686,24 +730,37 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
 
 /* -------------------- edit admin info component -------------------- */
 function EditAdminInfo({ user, onSave, onBack, logout }) {
-  // show and edit admin_id, username, contact, password
-  const [adminId, setAdminId] = useState(user?.admin_id || user?.username || "");
   const [username, setUsername] = useState(user?.username || "");
   const [contact, setContact] = useState(user?.contact || "");
-  const [password, setPassword] = useState(user?.password || "");
+  const [password, setPassword] = useState("");  // 修改为空字符串
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    onSave({ admin_id: adminId, username, contact, password, role: "admin" });
+    try {
+      const updatedData = {
+        admin_id: user.admin_id,  // 使用当前登录用户的 admin_id
+        username: username,
+        contact: contact,
+        password: password || user.password,  // 如果没有新密码则保持原密码
+        role: "admin"
+      };
+      await api.updateAdmin(updatedData);
+      onSave(updatedData);
+      alert("Information updated successfully!");
+    } catch (error) {
+      console.error("Update error:", error);
+      alert("Failed to update information: " + error.message);
+    }
   };
 
   return (
     <div>
       <form onSubmit={handleSubmit} className="form-column">
-        <input type="text" value={adminId} onChange={(e) => setAdminId(e.target.value)} placeholder="Admin ID" />
+        {/* cannot change admin_id */}
+        <input type="text" value={user?.admin_id || ""} disabled placeholder="Admin ID" />
         <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" />
         <input type="text" value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Contact" />
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" />
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (leave empty to keep current)" />
         <div className="button-group">
           <button type="submit">Save</button>
           <button type="button" onClick={onBack}>Back</button>
@@ -755,16 +812,16 @@ export default function App() {
   // update admin info in admins table and sync current logged-in user
   const updateAdmin = (newAdminData) => {
     setAdmins(prev => prev.map(a => {
-      // match by admin_id or username (prefer admin_id)
-      if ((newAdminData.admin_id && a.admin_id === newAdminData.admin_id) || (a.username === newAdminData.username) || (user && (a.admin_id === user.admin_id || a.username === user.username))) {
+      // match by admin_id
+      if (newAdminData.admin_id && a.admin_id === newAdminData.admin_id) {
         return { ...a, ...newAdminData };
       }
       return a;
     }));
-    if (user && user.role === "admin") {
+    // Update current logged-in user if they are an admin
+    if (user && user.role === "admin" && user.admin_id === newAdminData.admin_id) {
       setUser(prev => ({ ...prev, ...newAdminData }));
     }
-    alert("Admin info updated (demo).");
   };
 
   // add enrollment request: add selected entry with status 'pending' to that student

@@ -149,7 +149,7 @@ public class java_backend {
                         Admin login_admin = parseAdmin(body);
                         Map<String, Object> result = admin_login(login_admin);
                         if((Boolean)result.get("success")) {
-                            sendResponse(exchange, 200, toJson(Map.of("message", "Login successful", "data", result.get("admin"))));
+                            sendResponse(exchange, 200, toJson(Map.of("message", "Login successful", "data", result.get("data"))));
                         } else {
                             sendResponse(exchange, 401, toJson(Map.of("message", "Login failed", "error", result.get("error"))));
                         }
@@ -989,67 +989,168 @@ public class java_backend {
 
     //drop course
     public static void dropCourse(String student_id, String c_id) throws SQLException {
-        //delete from request table
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
+        Connection conn = null;
+        PreparedStatement stmt = null;
+        try {
+            conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
             String sql = "DELETE FROM course_applications WHERE student_id = ? AND c_id = ?";
-            PreparedStatement stmt = conn.prepareStatement(sql);
+            stmt = conn.prepareStatement(sql);
             stmt.setString(1, student_id);
             stmt.setString(2, c_id);
+            
             int affectedRows = stmt.executeUpdate();
             if (affectedRows == 0) {
-                throw new SQLException("Dropping course failed, no rows affected.");
+                System.out.println("No course found to drop for student_id: " + student_id + ", c_id: " + c_id);
             }
+        } catch (SQLException e) {
+            System.err.println("Error dropping course: " + e.getMessage());
+            throw e;
+        } finally {
+            if (stmt != null) try { stmt.close(); } catch (SQLException e) { }
+            if (conn != null) try { conn.close(); } catch (SQLException e) { }
         }
     }
 
     //update student
     public static void updateStudent(Student student) throws SQLException {
-        //update student table
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
+        Connection conn = null;
+        PreparedStatement stmt = null;
+        try {
+            conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
             String sql = "UPDATE students SET username = ?, contact = ?, password = ? WHERE student_id = ?";
-            PreparedStatement stmt = conn.prepareStatement(sql);
+            stmt = conn.prepareStatement(sql);
             stmt.setString(1, student.getUsername());
             stmt.setString(2, student.getContact());
             stmt.setString(3, student.getPassword());
             stmt.setString(4, student.getStudent_id());
+            
             int affectedRows = stmt.executeUpdate();
             if (affectedRows == 0) {
-                throw new SQLException("Updating student failed, no rows affected.");
+                throw new SQLException("Updating student failed, no student found with ID: " + student.getStudent_id());
             }
+        } finally {
+            if (stmt != null) try { stmt.close(); } catch (SQLException e) { }
+            if (conn != null) try { conn.close(); } catch (SQLException e) { }
         }
     }
 
     //update admin
     public static void updateAdmin(Admin admin) throws SQLException {
-        //update admin table
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "UPDATE admins SET username = ?, contact = ?, password = ? WHERE admin_id = ?";
-            PreparedStatement stmt = conn.prepareStatement(sql);
-            stmt.setString(1, admin.getUsername());
-            stmt.setString(2, admin.getContact());
-            stmt.setString(3, admin.getPassword());
-            stmt.setString(4, admin.getAdmin_id());
+        Connection conn = null;
+        PreparedStatement stmt = null;
+        try {
+            conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+
+            // Build dynamic SQL based on which fields are provided
+            StringBuilder sql = new StringBuilder("UPDATE admins SET ");
+            java.util.List<String> updates = new java.util.ArrayList<>();
+            java.util.List<String> values = new java.util.ArrayList<>();
+
+            if (admin.getUsername() != null && !admin.getUsername().isEmpty()) {
+                updates.add("username = ?");
+                values.add(admin.getUsername());
+            }
+            if (admin.getContact() != null && !admin.getContact().isEmpty()) {
+                updates.add("contact = ?");
+                values.add(admin.getContact());
+            }
+            if (admin.getPassword() != null && !admin.getPassword().isEmpty()) {
+                updates.add("password = ?");
+                values.add(admin.getPassword());
+            }
+
+            if (updates.isEmpty()) {
+                throw new SQLException("No fields to update");
+            }
+
+            sql.append(String.join(", ", updates));
+            sql.append(" WHERE admin_id = ?");
+            values.add(admin.getAdmin_id());
+
+            stmt = conn.prepareStatement(sql.toString());
+            for (int i = 0; i < values.size(); i++) {
+                stmt.setString(i + 1, values.get(i));
+            }
+
             int affectedRows = stmt.executeUpdate();
             if (affectedRows == 0) {
-                throw new SQLException("Updating admin failed, no rows affected.");
+                throw new SQLException("Updating admin failed, no admin found with ID: " + admin.getAdmin_id());
             }
+        } finally {
+            if (stmt != null) try { stmt.close(); } catch (SQLException e) { }
+            if (conn != null) try { conn.close(); } catch (SQLException e) { }
+        }
+    }
+
+    // 获取所有待处理的申请
+    public static List<Map<String, Object>> getPendingRequests() throws SQLException {
+        Connection conn = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+            String sql = "SELECT ca.*, s.username as student_name, c.name as course_name " +
+                        "FROM course_applications ca " +
+                        "JOIN students s ON ca.student_id = s.student_id " +
+                        "JOIN courses c ON ca.c_id = c.c_id " +
+                        "WHERE ca.status = 'pending'";
+            
+            stmt = conn.prepareStatement(sql);
+            rs = stmt.executeQuery();
+            
+            List<Map<String, Object>> requests = new ArrayList<>();
+            while (rs.next()) {
+                Map<String, Object> request = new HashMap<>();
+                request.put("student_id", rs.getString("student_id"));
+                request.put("student_name", rs.getString("student_name"));
+                request.put("c_id", rs.getString("c_id"));
+                request.put("course_name", rs.getString("course_name"));
+                request.put("status", rs.getString("status"));
+                requests.add(request);
+            }
+            return requests;
+        } catch (SQLException e) {
+            System.err.println("Error getting pending requests: " + e.getMessage());
+            throw e;
+        } finally {
+            if (rs != null) try { rs.close(); } catch (SQLException e) { }
+            if (stmt != null) try { stmt.close(); } catch (SQLException e) { }
+            if (conn != null) try { conn.close(); } catch (SQLException e) { }
         }
     }
 
     //get student in selected course
     public static List<Student> getStudentInSelectedCourse(int course_id) throws SQLException {
-        //select from student table
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "SELECT * FROM students WHERE student_id IN (SELECT student_id FROM requests WHERE c_id = ? AND status = ?)";
-            PreparedStatement stmt = conn.prepareStatement(sql);
+        Connection conn = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+            String sql = "SELECT * FROM students WHERE student_id IN " +
+                        "(SELECT student_id FROM course_applications WHERE c_id = ? AND status = 'enrolled')";
+            stmt = conn.prepareStatement(sql);
             stmt.setInt(1, course_id);
-            stmt.setString(2, "enrolled");
-            ResultSet rs = stmt.executeQuery();
+            rs = stmt.executeQuery();
+            
             List<Student> students = new ArrayList<>();
             while (rs.next()) {
-                students.add(new Student(rs.getString("student_id"), rs.getString("username"), rs.getString("contact"), rs.getString("password"), null, "student"));
+                students.add(new Student(
+                    rs.getString("student_id"),
+                    rs.getString("username"),
+                    rs.getString("contact"),
+                    rs.getString("password"),
+                    null,
+                    "student"
+                ));
             }
             return students;
+        } catch (SQLException e) {
+            System.err.println("Error getting students in course: " + e.getMessage());
+            throw e;
+        } finally {
+            if (rs != null) try { rs.close(); } catch (SQLException e) { }
+            if (stmt != null) try { stmt.close(); } catch (SQLException e) { }
+            if (conn != null) try { conn.close(); } catch (SQLException e) { }
         }
     }
 
@@ -1079,32 +1180,6 @@ public class java_backend {
                 courses.add(course);
             }
             return courses;
-        }
-    }
-
-    // 新增：获取所有待处理的申请
-    public static List<Map<String, Object>> getPendingRequests() throws SQLException {
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "SELECT ca.*, s.username as student_name, c.name as course_name " +
-                        "FROM course_applications ca " +
-                        "JOIN students s ON ca.student_id = s.student_id " +
-                        "JOIN courses c ON ca.c_id = c.c_id " +
-                        "WHERE ca.status = 'pending'";
-            
-            Statement stmt = conn.createStatement();
-            ResultSet rs = stmt.executeQuery(sql);
-            
-            List<Map<String, Object>> requests = new ArrayList<>();
-            while (rs.next()) {
-                Map<String, Object> request = new HashMap<>();
-                request.put("student_id", rs.getString("student_id"));
-                request.put("student_name", rs.getString("student_name"));
-                request.put("c_id", rs.getString("c_id"));
-                request.put("course_name", rs.getString("course_name"));
-                request.put("status", rs.getString("status"));
-                requests.add(request);
-            }
-            return requests;
         }
     }
 }
