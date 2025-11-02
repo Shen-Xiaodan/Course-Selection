@@ -190,14 +190,33 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
   const fetchStudentCourses = async () => {
     try {
       const response = await api.getStudentCourses(user.student_id);
-      setStudentCourses(response.data);
-      // 更新用户的selected数组
+      console.log("Full response:", response);
+      console.log("Student courses response.data:", response.data);
+      console.log("Type of response.data:", typeof response.data);
+      console.log("Is array?", Array.isArray(response.data));
+
+      // 处理响应数据
+      let coursesData = response.data;
+
+      // 如果返回的是空对象，设置为空数组
+      if (coursesData && typeof coursesData === 'object' && !Array.isArray(coursesData) && Object.keys(coursesData).length === 0) {
+        coursesData = [];
+      }
+
+      setStudentCourses(Array.isArray(coursesData) ? coursesData : []);
+
+      // 更新用户的selected数组 - 只保留有状态的课程
+      const selectedCourses = Array.isArray(coursesData)
+        ? coursesData.filter(c => c.status && c.status !== null && c.status !== '')
+        : [];
+      console.log("Selected courses after filter:", selectedCourses);
       updateStudent({
         ...user,
-        selected: response.data.filter(c => c.status) // 只保留有状态的课程
+        selected: selectedCourses
       });
     } catch (error) {
       console.error("Failed to fetch student courses:", error);
+      setStudentCourses([]);
     }
   };
 
@@ -265,6 +284,12 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
     }
   };
 
+  // 当点击"View Selected Courses"时，刷新数据
+  const handleViewSelected = async () => {
+    await fetchStudentCourses();
+    setView("selected");
+  };
+
   return (
     <div className="page">
       <div className="card">
@@ -273,7 +298,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
         {view === "menu" && (
           <div className="menu-grid">
             <button onClick={() => setView("all")}>View All Courses</button>
-            <button onClick={() => setView("selected")}>View Selected Courses</button>
+            <button onClick={handleViewSelected}>View Selected Courses</button>
             <button onClick={() => setView("info")}>Modify Personal Information</button>
             <button onClick={logout}>Logout</button>
           </div>
@@ -327,7 +352,9 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
         {view === "selected" && (
           <div>
             <h3>Selected Courses</h3>
-            {user.selected.length === 0 ? (
+            {console.log("user.selected:", user.selected)}
+            {console.log("user.selected length:", user.selected?.length)}
+            {(!user.selected || user.selected.length === 0) ? (
               <p>No selected courses.</p>
             ) : (
               <table>
@@ -393,7 +420,7 @@ function ModifyInfo({ user, onSave, onBack, logout }) {
       };
       await api.updateStudent(updatedData);
       onSave(updatedData);
-      alert("Information updated successfully!");
+      //alert("Information updated successfully!");
     } catch (error) {
       console.error("Update error:", error);
       alert("Failed to update information: " + error.message);
@@ -439,24 +466,26 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
   const [editingCourse, setEditingCourse] = useState(null);
   const [newCourse, setNewCourse] = useState({ name: "", credit: 3, time: "", location: "" });
   const [selectedCourseId, setSelectedCourseId] = useState(null);
-  const [pendingRequests, setPendingRequests] = useState(user.pendingRequests || []);
+  const [pendingRequests, setPendingRequests] = useState(Array.isArray(user.pendingRequests) ? user.pendingRequests : []);
 
   // 获取所有待处理的请求
   useEffect(() => {
     const fetchPendingRequests = async () => {
       try {
         const response = await api.getPendingRequests();
+        console.log("Pending requests response:", response);
         if (response.data) {
-          setPendingRequests(response.data);
+          console.log("Setting pending requests:", response.data);
+          setPendingRequests(Array.isArray(response.data) ? response.data : []);
         }
       } catch (error) {
         console.error("Failed to fetch pending requests:", error);
       }
     };
-    
+
     // 立即获取一次
     fetchPendingRequests();
-    
+
     // 每10秒刷新一次
     const intervalId = setInterval(fetchPendingRequests, 10000);
     return () => clearInterval(intervalId);
@@ -510,8 +539,8 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
       await approveRequest(student_id, c_id);
       // 重新获取待处理请求
       const response = await api.getPendingRequests();
-      setPendingRequests(response.data || []);
-      alert("Request approved successfully!");
+      setPendingRequests(Array.isArray(response.data) ? response.data : []);
+      //alert("Request approved successfully!");
     } catch (error) {
       console.error("Approve error:", error);
       alert("Failed to approve request: " + error.message);
@@ -523,12 +552,29 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
       await rejectRequest(student_id, c_id);
       // 重新获取待处理请求
       const response = await api.getPendingRequests();
-      setPendingRequests(response.data || []);
-      alert("Request rejected successfully!");
+      setPendingRequests(Array.isArray(response.data) ? response.data : []);
+      //alert("Request rejected successfully!");
     } catch (error) {
       console.error("Reject error:", error);
       alert("Failed to reject request: " + error.message);
     }
+  };
+
+  // 获取某个课程的所有学生详情
+  const courseDetails = (courseId) => {
+    const course = allCourses.find(c => c.id === courseId);
+    if (!course) return [];
+
+    return students
+      .filter(s => (s.selected || []).some(sc => sc.id === courseId))
+      .map(s => {
+        const selectedCourse = (s.selected || []).find(sc => sc.id === courseId);
+        return {
+          username: s.username,
+          contact: s.contact,
+          status: selectedCourse?.status || 'enrolled'
+        };
+      });
   };
 
   return (
@@ -552,24 +598,28 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
             {pendingRequests.length === 0 ? (
               <p>No pending requests.</p>
             ) : (
-              <div className="scrollable-list">
-                <div className="admin-list">
-                  {pendingRequests.map((r, idx) => (
-                    <div key={idx} className="course-item">
-                      <div>
-                        <strong>{r.student_name}</strong> requests <em>{r.course_name}</em>
-                      </div>
-                      <div style={{display:'flex', gap:8}}>
-                        <button onClick={() => handleApprove(r.student_id, r.c_id)}>
-                          Approve
-                        </button>
-                        <button onClick={() => handleReject(r.student_id, r.c_id)}>
-                          Reject
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Student ID</th>
+                      <th>Course Title</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pendingRequests.map((r, idx) => (
+                      <tr key={idx}>
+                        <td>{r.student_id}</td>
+                        <td>{r.c_id}</td>
+                        <td>
+                          <button onClick={() => handleApprove(r.student_id, r.c_id)}>Approve</button>
+                          <button onClick={() => handleReject(r.student_id, r.c_id)}>Reject</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
             <div className="button-group" style={{ marginTop: 12 }}>
@@ -597,9 +647,9 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
         {view === "View registration status" && (
           <div>
             <h3>View Registration Status</h3>
-            <p>Total courses: {allCourses.length}</p>
-            <p>Total students: {students.length}</p>
-            <p>Enrollment per course:</p>
+            {/* <p>Total courses: {allCourses.length}</p>
+            <p>Total students: {students.length}</p> */}
+            {/* <p>Enrollment per course:</p> */}
             <div className="scrollable-list">
               <ul>
                 {allCourses.map((c) => {
@@ -675,7 +725,7 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
                       <td>{c.location}</td>
                       <td>
                         <button onClick={() => startEditCourse(c)}>Edit</button>{" "}
-                        <button onClick={() => handleDelete(c.id)}>Delete</button>
+                        <button onClick={() => handleDelete(c.c_id)}>Delete</button>
                       </td>
                     </tr>
                   ))}
@@ -694,6 +744,7 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
           <div>
             <h3>Add Course</h3>
             <form onSubmit={handleAddSubmit} className="form-column">
+              <input placeholder="Course ID" type="text" required value={newCourse.c_id} onChange={(e) => setNewCourse({ ...newCourse, c_id: e.target.value })} />
               <input placeholder="Name" type="text" required value={newCourse.name} onChange={(e) => setNewCourse({ ...newCourse, name: e.target.value })} />
               <input placeholder="Credits" type="number" required value={newCourse.credit} onChange={(e) => setNewCourse({ ...newCourse, credit: Number(e.target.value) })} />
               <input placeholder="Time" type="text" value={newCourse.time} onChange={(e) => setNewCourse({ ...newCourse, time: e.target.value })} />
@@ -972,19 +1023,19 @@ export default function App() {
     }
   };
 
-  const deleteCourse = async (id) => {
+  const deleteCourse = async (c_id) => {
     try {
-      await api.deleteCourse(id);
-      setAllCourses((prev) => prev.filter((c) => c.id !== id));
+      await api.deleteCourse(c_id);
+      setAllCourses((prev) => prev.filter((c) => c.c_id !== c_id));
       setStudents((prev) => prev.map(s => ({
         ...s,
-        selected: (s.selected || []).filter(sc => sc.id !== id)
+        selected: (s.selected || []).filter(sc => sc.c_id !== c_id)
       })));
-      
+
       if (user && user.role === "student") {
         const updatedUser = {
           ...user,
-          selected: (user.selected || []).filter(sc => sc.id !== id)
+          selected: (user.selected || []).filter(sc => sc.c_id !== c_id)
         };
         setUser(updatedUser);
       }

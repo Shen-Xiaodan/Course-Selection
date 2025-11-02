@@ -50,7 +50,7 @@ export const editCourse = (courseData) => {
 
 // 删除课程
 export const deleteCourse = (courseId) => {
-  return API.delete(`/deleteCourse?course_id=${courseId}`);
+  return API.delete(`/deleteCourse?c_id=${courseId}`);
 };
 
 // 添加选课请求
@@ -86,6 +86,16 @@ export const updateAdmin = (adminData) => {
 // 获取选课学生列表
 export const getStudentInSelectedCourse = (courseId) => {
   return API.get(`/getStudentInSelectedCourse?course_id=${courseId}`);
+};
+
+// 获取所有待处理的申请
+export const getPendingRequests = () => {
+  return API.get('/getPendingRequests');
+};
+
+// get one student's all courses status
+export const getStudentCourses = (studentId) => {
+  return API.get(`/getStudentCourses?student_id=${studentId}`);
 };
 
 export default API;

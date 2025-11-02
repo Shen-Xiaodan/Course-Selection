@@ -255,11 +255,16 @@ public class java_backend {
                 if ("POST".equals(exchange.getRequestMethod())) {
                     try {
                         String body = readRequestBody(exchange);
+                        System.out.println("Approve request body: " + body);
                         String student_id = extractJsonString(body, "student_id");
                         String c_id = extractJsonString(body, "c_id");
+                        System.out.println("Approving request - student_id: " + student_id + ", c_id: " + c_id);
                         approveRequest(student_id, c_id);
+                        System.out.println("Request approved successfully");
                         sendResponse(exchange, 200, toJson(Map.of("message", "Request approved successfully")));
                     } catch (Exception e) {
+                        System.err.println("Approve request error: " + e.getMessage());
+                        e.printStackTrace();
                         sendResponse(exchange, 500, toJson(Map.of("message", "Approve request failed", "error", e.getMessage())));
                     }
                 } else {
@@ -417,7 +422,9 @@ public class java_backend {
 
     // Simple JSON conversion methods (without Gson)
     private static String toJson(Object obj) {
-        if (obj instanceof Map) {
+        if (obj instanceof List) {
+            return listToJson((List<?>) obj);
+        } else if (obj instanceof Map) {
             return mapToJson((Map<String, Object>) obj);
         } else if (obj instanceof Student) {
             return studentToJson((Student) obj);
@@ -427,6 +434,32 @@ public class java_backend {
             return courseToJson((Course) obj);
         }
         return "{}";
+    }
+
+    private static String listToJson(List<?> list) {
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (Object item : list) {
+            if (!first) sb.append(",");
+            if (item instanceof Map) {
+                sb.append(mapToJson((Map<String, Object>) item));
+            } else if (item instanceof Student) {
+                sb.append(studentToJson((Student) item));
+            } else if (item instanceof Admin) {
+                sb.append(adminToJson((Admin) item));
+            } else if (item instanceof Course) {
+                sb.append(courseToJson((Course) item));
+            } else if (item instanceof String) {
+                sb.append("\"").append(item).append("\"");
+            } else if (item instanceof Number || item instanceof Boolean) {
+                sb.append(item);
+            } else {
+                sb.append("null");
+            }
+            first = false;
+        }
+        sb.append("]");
+        return sb.toString();
     }
 
     private static String mapToJson(Map<String, Object> map) {
@@ -935,7 +968,7 @@ public class java_backend {
             
             if (rs.next()) {
                 String status = rs.getString("status");
-                if ("pending".equals(status) || "enrolled".equals(status)) {
+                if ("pending".equals(status) || "approved".equals(status)) {
                     throw new SQLException("Request already exists");
                 }
                 // 如果是rejected状态，则更新为pending
@@ -961,7 +994,7 @@ public class java_backend {
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
             String sql = "UPDATE course_applications SET status = ? WHERE student_id = ? AND c_id = ?";
             PreparedStatement stmt = conn.prepareStatement(sql);
-            stmt.setString(1, "enrolled");
+            stmt.setString(1, "approved");
             stmt.setString(2, student_id);
             stmt.setString(3, c_id);
             int affectedRows = stmt.executeUpdate();
@@ -1127,7 +1160,7 @@ public class java_backend {
         try {
             conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
             String sql = "SELECT * FROM students WHERE student_id IN " +
-                        "(SELECT student_id FROM course_applications WHERE c_id = ? AND status = 'enrolled')";
+                        "(SELECT student_id FROM course_applications WHERE c_id = ? AND status = 'approved')";
             stmt = conn.prepareStatement(sql);
             stmt.setInt(1, course_id);
             rs = stmt.executeQuery();
