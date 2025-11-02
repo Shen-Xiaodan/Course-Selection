@@ -560,21 +560,19 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
     }
   };
 
-  // 获取某个课程的所有学生详情
-  const courseDetails = (courseId) => {
-    const course = allCourses.find(c => c.id === courseId);
-    if (!course) return [];
+  // 存储课程详情的状态
+  const [courseStudents, setCourseStudents] = useState([]);
 
-    return students
-      .filter(s => (s.selected || []).some(sc => sc.id === courseId))
-      .map(s => {
-        const selectedCourse = (s.selected || []).find(sc => sc.id === courseId);
-        return {
-          username: s.username,
-          contact: s.contact,
-          status: selectedCourse?.status || 'enrolled'
-        };
-      });
+  // 获取某个课程的所有学生详情
+  const fetchCourseDetails = async (courseId) => {
+    try {
+      const response = await api.getStudentInSelectedCourse(courseId);
+      console.log("Course students response:", response.data);
+      setCourseStudents(Array.isArray(response.data) ? response.data : []);
+    } catch (error) {
+      console.error("Failed to fetch course students:", error);
+      setCourseStudents([]);
+    }
   };
 
   return (
@@ -647,9 +645,7 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
         {view === "View registration status" && (
           <div>
             <h3>View Registration Status</h3>
-            {/* <p>Total courses: {allCourses.length}</p>
-            <p>Total students: {students.length}</p> */}
-            {/* <p>Enrollment per course:</p> */}
+            {/* <p>Total Students: {students.length}</p> */}
             <div className="scrollable-list">
               <ul>
                 {allCourses.map((c) => {
@@ -658,10 +654,14 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
                   return (
                     <li key={c.id} className="course-item" style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
                       <div>
-                        <strong>{c.name}</strong> ({c.c_id}) — {count} enrolled
+                        <strong>{c.name}</strong> ({c.c_id}) 
                       </div>
                       <div style={{display:'flex', gap:8}}>
-                        <button onClick={() => { setSelectedCourseId(c.id); navigateTo("Course details"); }}>Details</button>
+                        <button onClick={async () => {
+                          setSelectedCourseId(c.id);
+                          await fetchCourseDetails(c.id);
+                          navigateTo("Course details");
+                        }}>Details</button>
                       </div>
                     </li>
                   );
@@ -679,22 +679,29 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
           <div>
             <h3>Course Details</h3>
             <p>Students for course: {allCourses.find(c => c.id === selectedCourseId)?.name}</p>
+            <p>Total Enrolled: {courseStudents.length}</p>
             <div className="scrollable-list">
-              <ul>
-                {courseDetails(selectedCourseId).map((s) => (
-                  <li key={s.username} className="student-item">
-                    <div>
-                      <strong>{s.username}</strong> — {s.contact || "no contact"}
-                    </div>
-                    <div>
-                      <span style={{marginRight:12}}>{s.status}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <table style={{width: '100%', borderCollapse: 'collapse'}}>
+                <thead>
+                  <tr style={{borderBottom: '2px solid #ddd', textAlign: 'left'}}>
+                    <th style={{padding: '8px'}}>Student ID</th>
+                    <th style={{padding: '8px'}}>Name</th>
+                    <th style={{padding: '8px'}}>Contact</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {courseStudents.map((s, index) => (
+                    <tr key={s.student_id || index} style={{borderBottom: '1px solid #eee'}}>
+                      <td style={{padding: '8px'}}>{s.student_id}</td>
+                      <td style={{padding: '8px'}}><strong>{s.username}</strong></td>
+                      <td style={{padding: '8px'}}>{s.contact || "no contact"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
             <div className="button-group" style={{ marginTop: 12 }}>
-              <button onClick={() => { setSelectedCourseId(null); goBack(); }}>Back</button>
+              <button onClick={() => { setSelectedCourseId(null); setCourseStudents([]); goBack(); }}>Back</button>
               <button onClick={logout}>Logout</button>
             </div>
           </div>

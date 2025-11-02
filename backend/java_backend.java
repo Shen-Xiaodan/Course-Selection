@@ -353,6 +353,22 @@ public class java_backend {
                 }
             });
 
+            // 新增：获取某个课程的所有学生接口
+            server.createContext("/api/v1/getStudentInSelectedCourse", exchange -> {
+                if ("GET".equals(exchange.getRequestMethod())) {
+                    try {
+                        String courseIdStr = getQueryParam(exchange.getRequestURI().getQuery(), "course_id");
+                        int courseId = Integer.parseInt(courseIdStr);
+                        List<Student> students = getStudentInSelectedCourse(courseId);
+                        sendResponse(exchange, 200, toJson(students));
+                    } catch (Exception e) {
+                        sendResponse(exchange, 500, toJson(Map.of("message", "Get students in course failed", "error", e.getMessage())));
+                    }
+                } else {
+                    sendResponse(exchange, 405, "Method not allowed");
+                }
+            });
+
             // 新增：获取所有待处理申请接口
             server.createContext("/api/v1/getPendingRequests", exchange -> {
                 if ("GET".equals(exchange.getRequestMethod())) {
@@ -1159,12 +1175,32 @@ public class java_backend {
         ResultSet rs = null;
         try {
             conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
-            String sql = "SELECT * FROM students WHERE student_id IN " +
-                        "(SELECT student_id FROM course_applications WHERE c_id = ? AND status = 'approved')";
-            stmt = conn.prepareStatement(sql);
+
+            // 首先通过id获取c_id
+            String getCidSql = "SELECT c_id FROM courses WHERE id = ?";
+            stmt = conn.prepareStatement(getCidSql);
             stmt.setInt(1, course_id);
             rs = stmt.executeQuery();
-            
+
+            String c_id = null;
+            if (rs.next()) {
+                c_id = rs.getString("c_id");
+            }
+            rs.close();
+            stmt.close();
+
+            if (c_id == null) {
+                return new ArrayList<>();
+            }
+
+            // 然后查询该课程的所有已批准的学生
+            String sql = "SELECT s.* FROM students s " +
+                        "INNER JOIN course_applications ca ON s.student_id = ca.student_id " +
+                        "WHERE ca.c_id = ? AND ca.status = 'approved'";
+            stmt = conn.prepareStatement(sql);
+            stmt.setString(1, c_id);
+            rs = stmt.executeQuery();
+
             List<Student> students = new ArrayList<>();
             while (rs.next()) {
                 students.add(new Student(
