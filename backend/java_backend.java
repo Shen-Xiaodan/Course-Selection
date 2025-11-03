@@ -981,7 +981,7 @@ public class java_backend {
             checkStmt.setString(1, student_id);
             checkStmt.setString(2, c_id);
             ResultSet rs = checkStmt.executeQuery();
-            
+
             if (rs.next()) {
                 String status = rs.getString("status");
                 if ("pending".equals(status) || "approved".equals(status)) {
@@ -994,6 +994,12 @@ public class java_backend {
                 updateStmt.setString(2, c_id);
                 updateStmt.executeUpdate();
             } else {
+                // 检查时间冲突
+                String conflictCourse = checkTimeConflict(conn, student_id, c_id);
+                if (conflictCourse != null) {
+                    throw new SQLException("Time conflict with course: " + conflictCourse);
+                }
+
                 // 如果不存在，则插入新申请
                 String insertSql = "INSERT INTO course_applications (student_id, c_id, status) VALUES (?, ?, 'pending')";
                 PreparedStatement insertStmt = conn.prepareStatement(insertSql);
@@ -1249,6 +1255,164 @@ public class java_backend {
                 courses.add(course);
             }
             return courses;
+        }
+    }
+
+    // 时间冲突检测辅助方法
+    // 检查新课程是否与学生已批准的课程时间冲突
+    private static String checkTimeConflict(Connection conn, String student_id, String c_id) throws SQLException {
+        // 获取新课程的时间
+        String newCourseTimeSql = "SELECT time, name FROM courses WHERE c_id = ?";
+        PreparedStatement newCourseStmt = conn.prepareStatement(newCourseTimeSql);
+        newCourseStmt.setString(1, c_id);
+        ResultSet newCourseRs = newCourseStmt.executeQuery();
+
+        if (!newCourseRs.next()) {
+            return null; // 课程不存在
+        }
+
+        String newCourseTime = newCourseRs.getString("time");
+        if (newCourseTime == null || newCourseTime.trim().isEmpty()) {
+            return null; // 新课程没有时间信息，不检查冲突
+        }
+
+        // 获取学生所有已批准的课程
+        String approvedCoursesSql = "SELECT c.c_id, c.name, c.time FROM courses c " +
+                                   "INNER JOIN course_applications ca ON c.c_id = ca.c_id " +
+                                   "WHERE ca.student_id = ? AND ca.status = 'approved'";
+        PreparedStatement approvedStmt = conn.prepareStatement(approvedCoursesSql);
+        approvedStmt.setString(1, student_id);
+        ResultSet approvedRs = approvedStmt.executeQuery();
+
+        // 检查每个已批准课程的时间
+        while (approvedRs.next()) {
+            String approvedCourseTime = approvedRs.getString("time");
+            String approvedCourseName = approvedRs.getString("name");
+            String approvedCourseId = approvedRs.getString("c_id");
+
+            if (approvedCourseTime != null && !approvedCourseTime.trim().isEmpty()) {
+                if (hasTimeOverlap(newCourseTime, approvedCourseTime)) {
+                    return approvedCourseName + " (" + approvedCourseId + ")";
+                }
+            }
+        }
+
+        return null; // 没有冲突
+    }
+
+    // 检查两个时间段是否有重叠
+    // 支持的时间格式示例：
+    // "Mon 10:00-12:00" 或 "Monday 10:00-12:00"
+    // "Mon/Wed 10:00-12:00" (多天)
+    // "Mon 10:00-12:00, Wed 14:00-16:00" (多个时间段)
+    private static boolean hasTimeOverlap(String time1, String time2) {
+        if (time1 == null || time2 == null || time1.trim().isEmpty() || time2.trim().isEmpty()) {
+            return false;
+        }
+
+        // 解析时间段
+        List<TimeSlot> slots1 = parseTimeSlots(time1);
+        List<TimeSlot> slots2 = parseTimeSlots(time2);
+
+        // 检查任意两个时间段是否重叠
+        for (TimeSlot slot1 : slots1) {
+            for (TimeSlot slot2 : slots2) {
+                if (slot1.overlapsWith(slot2)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // 解析时间字符串为时间段列表
+    private static List<TimeSlot> parseTimeSlots(String timeStr) {
+        List<TimeSlot> slots = new ArrayList<>();
+
+        // 按逗号分割多个时间段
+        String[] segments = timeStr.split(",");
+
+        for (String segment : segments) {
+            segment = segment.trim();
+
+            // 尝试匹配格式：Day(s) HH:MM-HH:MM
+            // 例如：Mon 10:00-12:00 或 Mon/Wed 10:00-12:00
+            String[] parts = segment.split("\\s+");
+            if (parts.length >= 2) {
+                String dayPart = parts[0];
+                String timePart = parts[parts.length - 1];
+
+                // 解析星期几
+                String[] days = dayPart.split("/");
+
+                // 解析时间范围
+                String[] timeRange = timePart.split("-");
+                if (timeRange.length == 2) {
+                    int startMinutes = parseTimeToMinutes(timeRange[0].trim());
+                    int endMinutes = parseTimeToMinutes(timeRange[1].trim());
+
+                    if (startMinutes >= 0 && endMinutes >= 0) {
+                        for (String day : days) {
+                            slots.add(new TimeSlot(normalizeDay(day.trim()), startMinutes, endMinutes));
+                        }
+                    }
+                }
+            }
+        }
+
+        return slots;
+    }
+
+    // 将时间字符串转换为分钟数（从午夜开始）
+    private static int parseTimeToMinutes(String time) {
+        try {
+            String[] parts = time.split(":");
+            if (parts.length == 2) {
+                int hours = Integer.parseInt(parts[0]);
+                int minutes = Integer.parseInt(parts[1]);
+                return hours * 60 + minutes;
+            }
+        } catch (NumberFormatException e) {
+            // 解析失败
+        }
+        return -1;
+    }
+
+    // 标准化星期几的表示
+    private static String normalizeDay(String day) {
+        day = day.toLowerCase();
+        if (day.startsWith("mon")) return "mon";
+        if (day.startsWith("tue")) return "tue";
+        if (day.startsWith("wed")) return "wed";
+        if (day.startsWith("thu")) return "thu";
+        if (day.startsWith("fri")) return "fri";
+        if (day.startsWith("sat")) return "sat";
+        if (day.startsWith("sun")) return "sun";
+        return day;
+    }
+
+    // 时间段类
+    static class TimeSlot {
+        String day;
+        int startMinutes;
+        int endMinutes;
+
+        TimeSlot(String day, int startMinutes, int endMinutes) {
+            this.day = day;
+            this.startMinutes = startMinutes;
+            this.endMinutes = endMinutes;
+        }
+
+        boolean overlapsWith(TimeSlot other) {
+            // 首先检查是否是同一天
+            if (!this.day.equals(other.day)) {
+                return false;
+            }
+
+            // 检查时间是否重叠
+            // 两个时间段重叠的条件：一个的开始时间在另一个的时间范围内，或者反之
+            return this.startMinutes < other.endMinutes && this.endMinutes > other.startMinutes;
         }
     }
 }
