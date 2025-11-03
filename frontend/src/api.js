@@ -69,8 +69,8 @@ export const rejectRequest = (studentId, cId) => {
 };
 
 // 退课
-export const dropCourse = (studentId, courseId) => {
-  return API.post('/dropCourse', { student_id: studentId, course_id: courseId });
+export const dropCourse = (studentId, cId) => {
+  return API.post('/dropCourse', { student_id: studentId, c_id: cId });
 };
 
 // 更新学生信息

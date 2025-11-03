@@ -249,22 +249,23 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
     }
   };
 
-  const handleDrop = async (courseId) => {
+  const handleDrop = async (course) => {
     try {
-      // Find the course to get c_id
-      const course = user.selected.find(c => c.id === courseId);
-      if (!course) {
-        alert("Course not found!");
+      if (!course || !course.c_id) {
+        alert("Invalid course!");
         return;
       }
 
       const studentId = user?.student_id;
       await api.dropCourse(studentId, course.c_id);
 
-      // If enrolled or pending, remove selection entry
+      // 立即更新本地状态
+      setStudentCourses(prev => prev.filter((c) => c.c_id !== course.c_id));
+
+      // Remove the course from selected list
       updateStudent({
         ...user,
-        selected: user.selected.filter((c) => c.id !== courseId),
+        selected: user.selected.filter((c) => c.c_id !== course.c_id),
       });
       alert("Course dropped successfully!");
     } catch (error) {
@@ -379,9 +380,9 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
                       <td>{c.location}</td>
                       <td>{(c.status === 'approved' ? 'enrolled' : c.status) || "enrolled"}</td>
                       <td>
-                        {c.status === "pending" && <button onClick={() => {handleDrop(c.id); }}>Cancel</button>}
+                        {c.status === "pending" && <button onClick={() => handleDrop(c)}>Cancel</button>}
                         {c.status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
-                        {(c.status === "enrolled" || c.status === "approved") && <button onClick={() => handleDrop(c.id)}>Drop</button>}
+                        {(c.status === "enrolled" || c.status === "approved") && <button onClick={() => handleDrop(c)}>Drop</button>}
                       </td>
                     </tr>
                   ))}
@@ -818,7 +819,7 @@ function EditAdminInfo({ user, onSave, onBack, logout }) {
         <input type="text" value={user?.admin_id || ""} disabled placeholder="Admin ID" />
         <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" />
         <input type="text" value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Contact" />
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (leave empty to keep current)" />
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" />
         <div className="button-group">
           <button type="submit">Save</button>
           <button type="button" onClick={onBack}>Back</button>
