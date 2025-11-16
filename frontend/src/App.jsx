@@ -16,7 +16,7 @@ function RoleSelect({ onSelectRole = () => {} }) {
   return (
     <div className="container">
       <div className="card">
-        <h2>Course Selection System</h2>
+        <h2>CUHKSZ Course Selection System</h2>
         <p>Select your role:</p>
         <div className="role-buttons button-group">
           <button onClick={() => handleSelect("student")}>Student</button>
@@ -33,10 +33,15 @@ function StudentRegister({ onRegister }) {
   const [username, setUsername] = useState("");
   const [contact, setContact] = useState("");
   const [password, setPassword] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setErrorMessage("");
+    setIsLoading(true);
+    
     try {
       const response = await api.studentSignup({ student_id, username, contact, password });
       console.log("Signup response:", response.data);
@@ -45,7 +50,18 @@ function StudentRegister({ onRegister }) {
       navigate("/student/login");
     } catch (error) {
       console.error("Signup error:", error);
-      alert("Registration failed: " + (error.response?.data?.error || error.message));
+      const errorMsg = error.response?.data?.error || error.message;
+      setErrorMessage(errorMsg);
+      
+      // If student ID already exists, focus on the student ID field
+      if (errorMsg.includes("already exists")) {
+        setStudentId("");
+        setTimeout(() => {
+          document.querySelector('input[placeholder="Student ID"]')?.focus();
+        }, 100);
+      }
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -53,37 +69,70 @@ function StudentRegister({ onRegister }) {
     <div className="container">
       <div className="card">
         <h2>Student Registration</h2>
+        {errorMessage && (
+          <div style={{ 
+            background: '#fee2e2', 
+            border: '1px solid #fca5a5', 
+            color: '#dc2626', 
+            padding: '12px', 
+            borderRadius: '8px', 
+            marginBottom: '16px',
+            textAlign: 'left' 
+          }}>
+            {errorMessage}
+          </div>
+        )}
         <form onSubmit={handleSubmit} className="login-form form-column">
           <input
             type="text"
             placeholder="Username"
             required
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              if (errorMessage) setErrorMessage("");
+            }}
           />
           <input
             type="text"
             placeholder="Student ID"
             required
             value={student_id}
-            onChange={(e) => setStudentId(e.target.value)}
+            onChange={(e) => {
+              setStudentId(e.target.value);
+              if (errorMessage) setErrorMessage("");
+            }}
+            style={errorMessage && errorMessage.includes("already exists") ? {
+              borderColor: '#dc2626',
+              boxShadow: '0 0 0 3px rgba(220, 38, 38, 0.2)'
+            } : {}}
           />
           <input
             type="text"
             placeholder="Contact Information"
             value={contact}
-            onChange={(e) => setContact(e.target.value)}
+            onChange={(e) => {
+              setContact(e.target.value);
+              if (errorMessage) setErrorMessage("");
+            }}
           />
           <input
             type="password"
             placeholder="Password"
             required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (errorMessage) setErrorMessage("");
+            }}
           />
           <div className="button-group">
-            <button type="submit">Register</button>
-            <button type="button" onClick={() => navigate("/student/login")}>Back to Login</button>
+            <button type="submit" disabled={isLoading}>
+              {isLoading ? "Registering..." : "Register"}
+            </button>
+            <button type="button" onClick={() => navigate("/student/login")} disabled={isLoading}>
+              Back to Login
+            </button>
           </div>
         </form>
       </div>
@@ -107,12 +156,12 @@ function Login({ role, onLogin, students, admins }) {
         const response = await api.studentLogin({ student_id, password });
         console.log("Student login response:", response.data);
         const loginData = response.data.data;
-        // 使用后端返回的课程状态初始化selected数组
+        //use courseStatus to update selected
         const courseStatus = loginData.courseStatus || [];
         const studentData = {
           ...loginData.student,
           role: "student",
-          selected: courseStatus.filter(c => c.status) // 只保留有状态的课程
+          selected: courseStatus.filter(c => c.status) //keep approved/pending/rejected
         };
         onLogin(studentData);
         navigate("/student/home");
@@ -125,7 +174,7 @@ function Login({ role, onLogin, students, admins }) {
         const response = await api.adminLogin({ admin_id, password });
         console.log("Admin login response:", response.data);
         const loginData = response.data.data;
-        // 解构出admin数据和pendingRequests
+        // destructure admin and pendingRequests from loginData
         const { admin, pendingRequests = [] } = loginData || {};
         if (!admin) {
           throw new Error("Invalid response data from server");
@@ -186,7 +235,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
   const [viewHistory, setViewHistory] = useState([]);
   const [studentCourses, setStudentCourses] = useState([]);
 
-  // 获取学生选课状态的函数
+  //get student's all courses
   const fetchStudentCourses = async () => {
     try {
       const response = await api.getStudentCourses(user.student_id);
@@ -195,17 +244,17 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
       console.log("Type of response.data:", typeof response.data);
       console.log("Is array?", Array.isArray(response.data));
 
-      // 处理响应数据
+      //handle empty response
       let coursesData = response.data;
 
-      // 如果返回的是空对象，设置为空数组
+      //if response.data is an empty object, set it to empty array
       if (coursesData && typeof coursesData === 'object' && !Array.isArray(coursesData) && Object.keys(coursesData).length === 0) {
         coursesData = [];
       }
 
       setStudentCourses(Array.isArray(coursesData) ? coursesData : []);
 
-      // 更新用户的selected数组 - 只保留有状态的课程
+      // update user's selected courses
       const selectedCourses = Array.isArray(coursesData)
         ? coursesData.filter(c => c.status && c.status !== null && c.status !== '')
         : [];
@@ -222,7 +271,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
 
   useEffect(() => {
     fetchStudentCourses();
-    // 每5秒刷新一次课程状态
+    //update every 5 seconds
     const intervalId = setInterval(fetchStudentCourses, 5000);
     return () => clearInterval(intervalId);
   }, [user.student_id]);
@@ -238,7 +287,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
     
     try {
       await addRequest(user.student_id, course);
-      // 立即更新本地状态
+      //update immediately
       setStudentCourses(prev => [
         ...prev,
         { ...course, status: 'pending' }
@@ -259,7 +308,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
       const studentId = user?.student_id;
       await api.dropCourse(studentId, course.c_id);
 
-      // 立即更新本地状态
+      //update immediately
       setStudentCourses(prev => prev.filter((c) => c.c_id !== course.c_id));
 
       // Remove the course from selected list
@@ -285,7 +334,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
     }
   };
 
-  // 当点击"View Selected Courses"时，刷新数据
+  //click view selected courses, fetch latest data
   const handleViewSelected = async () => {
     await fetchStudentCourses();
     setView("selected");
@@ -333,7 +382,7 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
                         <td>{c.location}</td>
                         <td>
                           {status === "pending" && <span>Pending</span>}
-                          {(status === "enrolled" || status === "approved") && <span>Enrolled</span>}
+                          {(status === "enrolled" || status === "approved") && <span style={{color: '#10b981', fontWeight: '600'}}>Enrolled</span>}
                           {status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
                           {!status && <button onClick={() => handleAdd(c)}>Add</button>}
                         </td>
@@ -378,7 +427,14 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
                       <td>{c.credit}</td>
                       <td>{c.time}</td>
                       <td>{c.location}</td>
-                      <td>{(c.status === 'approved' ? 'enrolled' : c.status) || "enrolled"}</td>
+                      <td>
+                        {(c.status === 'approved' || c.status === 'enrolled') && 
+                          <span style={{color: '#10b981', fontWeight: '600'}}>enrolled</span>
+                        }
+                        {c.status === 'pending' && <span>pending</span>}
+                        {c.status === 'rejected' && <span>rejected</span>}
+                        {!c.status && <span style={{color: '#10b981', fontWeight: '600'}}>enrolled</span>}
+                      </td>
                       <td>
                         {c.status === "pending" && <button onClick={() => handleDrop(c)}>Cancel</button>}
                         {c.status === "rejected" && <button onClick={() => handleAdd(c)}>Request Again</button>}
@@ -408,16 +464,16 @@ function StudentHome({ user, updateStudent, allCourses, addRequest, logout }) {
 function ModifyInfo({ user, onSave, onBack, logout }) {
   const [name, setName] = useState(user.name || user.username || "");
   const [contact, setContact] = useState(user.contact || "");
-  const [password, setPassword] = useState("");  // 修改为空字符串，避免显示已加密的密码
+  const [password, setPassword] = useState("");  //don't show original password
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
       const updatedData = {
-        student_id: user.student_id,  // 添加student_id
-        username: name,  // 使用name作为username
+        student_id: user.student_id,  
+        username: name, 
         contact: contact,
-        password: password || user.password  // 如果没有新密码则保持原密码
+        password: password || user.password  //keep original password if not changed
       };
       await api.updateStudent(updatedData);
       onSave(updatedData);
@@ -469,7 +525,7 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
   const [selectedCourseId, setSelectedCourseId] = useState(null);
   const [pendingRequests, setPendingRequests] = useState(Array.isArray(user.pendingRequests) ? user.pendingRequests : []);
 
-  // 获取所有待处理的请求
+  //get all pending requests
   useEffect(() => {
     const fetchPendingRequests = async () => {
       try {
@@ -484,13 +540,13 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
       }
     };
 
-    // 立即获取一次
+    //fetch immediately
     fetchPendingRequests();
 
-    // 每10秒刷新一次
+    //update every 10 seconds
     const intervalId = setInterval(fetchPendingRequests, 10000);
     return () => clearInterval(intervalId);
-  }, []); // 移除 user.pendingRequests 依赖
+  }, []);
 
   const navigateTo = (next) => {
     setViewHistory((h) => [...h, view]);
@@ -534,11 +590,11 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
     }
   };
 
-  // 更新审批后重新获取待处理请求
+  //get pending requests after approve/reject
   const handleApprove = async (student_id, c_id) => {
     try {
       await approveRequest(student_id, c_id);
-      // 重新获取待处理请求
+      //get pending requests
       const response = await api.getPendingRequests();
       setPendingRequests(Array.isArray(response.data) ? response.data : []);
       //alert("Request approved successfully!");
@@ -551,7 +607,7 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
   const handleReject = async (student_id, c_id) => {
     try {
       await rejectRequest(student_id, c_id);
-      // 重新获取待处理请求
+      //get pending requests
       const response = await api.getPendingRequests();
       setPendingRequests(Array.isArray(response.data) ? response.data : []);
       //alert("Request rejected successfully!");
@@ -561,10 +617,10 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
     }
   };
 
-  // 存储课程详情的状态
+  //store students in selected course
   const [courseStudents, setCourseStudents] = useState([]);
 
-  // 获取某个课程的所有学生详情
+  //fetch students in selected course
   const fetchCourseDetails = async (courseId) => {
     try {
       const response = await api.getStudentInSelectedCourse(courseId);
@@ -791,16 +847,16 @@ function AdminHome({ user, allCourses, addCourse, editCourse, deleteCourse, stud
 function EditAdminInfo({ user, onSave, onBack, logout }) {
   const [username, setUsername] = useState(user?.username || "");
   const [contact, setContact] = useState(user?.contact || "");
-  const [password, setPassword] = useState("");  // 修改为空字符串
+  const [password, setPassword] = useState("");  //don't show original password
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
       const updatedData = {
-        admin_id: user.admin_id,  // 使用当前登录用户的 admin_id
+        admin_id: user.admin_id,  
         username: username,
         contact: contact,
-        password: password || user.password,  // 如果没有新密码则保持原密码
+        password: password || user.password,  //keep original password if not changed
         role: "admin"
       };
       await api.updateAdmin(updatedData);
@@ -887,7 +943,7 @@ export default function App() {
   const addRequest = async (studentId, course) => {
     try {
       await api.addRequest(studentId, course.c_id);
-      // 直接更新前端状态，不等待后端响应
+      //update frontend immediately
       setStudents(prev => {
         const found = prev.find(s => s.student_id === studentId);
         if (!found) {
@@ -910,7 +966,7 @@ export default function App() {
         }
       });
 
-      // 如果是当前用户，也更新用户状态
+      //if current user is the one adding request, update user's selected courses
       if (user && user.student_id === studentId) {
         setUser(prevUser => ({
           ...prevUser,
@@ -928,7 +984,7 @@ export default function App() {
   const approveRequest = async (studentId, courseId) => {
     try {
       await api.approveRequest(studentId, courseId);
-      // 更新本地状态
+      //update frontend immediately
       setStudents(prev => prev.map(s => {
         if (s.student_id === studentId) {
           return {
@@ -1064,7 +1120,7 @@ export default function App() {
       <Route
         path="/student/login"
         element={<Login role="student" onLogin={(u) => {
-          // 直接使用登录时获取的课程状态
+          //use username if exists, otherwise use student_id
           const newStudent = {
             student_id: u.student_id,
             username: u.username || u.student_id,

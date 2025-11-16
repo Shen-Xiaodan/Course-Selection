@@ -338,7 +338,7 @@ public class java_backend {
                 }
             });
 
-            // 新增：获取学生所有课程状态接口
+            //get student's all courses
             server.createContext("/api/v1/getStudentCourses", exchange -> {
                 if ("GET".equals(exchange.getRequestMethod())) {
                     try {
@@ -353,7 +353,7 @@ public class java_backend {
                 }
             });
 
-            // 新增：获取某个课程的所有学生接口
+            //get students in selected course
             server.createContext("/api/v1/getStudentInSelectedCourse", exchange -> {
                 if ("GET".equals(exchange.getRequestMethod())) {
                     try {
@@ -369,7 +369,7 @@ public class java_backend {
                 }
             });
 
-            // 新增：获取所有待处理申请接口
+            //get all pending requests
             server.createContext("/api/v1/getPendingRequests", exchange -> {
                 if ("GET".equals(exchange.getRequestMethod())) {
                     try {
@@ -411,10 +411,10 @@ public class java_backend {
             exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
             exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
             
-            // 先设置response headers
+            //set response headers
             exchange.sendResponseHeaders(statusCode, response.getBytes().length);
             
-            // 使用try-with-resources确保流被正确关闭
+            //write response, use try-with-resources to ensure the stream is closed
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write(response.getBytes());
                 os.flush();
@@ -436,7 +436,7 @@ public class java_backend {
         return null;
     }
 
-    // Simple JSON conversion methods (without Gson)
+    //Simple JSON conversion methods (without Gson)
     private static String toJson(Object obj) {
         if (obj instanceof List) {
             return listToJson((List<?>) obj);
@@ -524,7 +524,7 @@ public class java_backend {
                "\",\"location\":\"" + c.getLocation() + "\"}";
     }
 
-    // Simple JSON parsing methods (without Gson)
+    //Simple JSON parsing methods (without Gson)
     private static Student parseStudent(String json) {
         Student s = new Student();
         s.setStudent_id(extractJsonString(json, "student_id"));
@@ -750,22 +750,45 @@ public class java_backend {
 
     //student signup
     public static Student signup(Student student) throws SQLException {
-        //insert into student table
-        Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
-        String sql = "INSERT INTO students (student_id, username, contact, password) VALUES (?, ?, ?, ?)";
-        PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
-            stmt.setString(1, student.getStudent_id());
-            stmt.setString(2, student.getUsername());
-            stmt.setString(3, student.getContact());
-            stmt.setString(4, student.getPassword());
+        Connection conn = null;
+        PreparedStatement checkStmt = null;
+        PreparedStatement insertStmt = null;
+        ResultSet rs = null;
+        
+        try {
+            conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
             
-            int affectedRows = stmt.executeUpdate();
+            // First check if student_id already exists
+            String checkSql = "SELECT student_id FROM students WHERE student_id = ?";
+            checkStmt = conn.prepareStatement(checkSql);
+            checkStmt.setString(1, student.getStudent_id());
+            rs = checkStmt.executeQuery();
+            
+            if (rs.next()) {
+                throw new SQLException("Student ID " + student.getStudent_id() + " already exists. Please use YOUR own student ID.");
+            }
+            
+            // If student_id doesn't exist, proceed with insertion
+            String insertSql = "INSERT INTO students (student_id, username, contact, password) VALUES (?, ?, ?, ?)";
+            insertStmt = conn.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS);
+            insertStmt.setString(1, student.getStudent_id());
+            insertStmt.setString(2, student.getUsername());
+            insertStmt.setString(3, student.getContact());
+            insertStmt.setString(4, student.getPassword());
+            
+            int affectedRows = insertStmt.executeUpdate();
             if (affectedRows == 0) {
                 throw new SQLException("Creating student failed, no rows affected.");
             }
-            conn.close();
-
-        return student;
+            
+            return student;
+            
+        } finally {
+            if (rs != null) rs.close();
+            if (checkStmt != null) checkStmt.close();
+            if (insertStmt != null) insertStmt.close();
+            if (conn != null) conn.close();
+        }
     }
 
     //student login
@@ -818,7 +841,7 @@ public class java_backend {
                 return Map.of("success", false, "error", "Wrong password");
             }
         } finally {
-            // 确保所有资源都被正确关闭
+            //ensure all resources are closed
             if (loginRs != null) try { loginRs.close(); } catch (SQLException e) { }
             if (checkRs != null) try { checkRs.close(); } catch (SQLException e) { }
             if (loginStmt != null) try { loginStmt.close(); } catch (SQLException e) { }
@@ -858,7 +881,7 @@ public class java_backend {
                     "admin"
                 );
                 
-                // 获取所有待处理的申请
+                // Get all pending requests
                 List<Map<String, Object>> pendingRequests = getPendingRequests();
                 
                 Map<String, Object> responseData = new HashMap<>();
@@ -975,7 +998,7 @@ public class java_backend {
     //add request
     public static void addRequest(String student_id, String c_id) throws SQLException {
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            // 先检查是否已存在相同的申请
+            //check if request exists
             String checkSql = "SELECT status FROM course_applications WHERE student_id = ? AND c_id = ?";
             PreparedStatement checkStmt = conn.prepareStatement(checkSql);
             checkStmt.setString(1, student_id);
@@ -987,20 +1010,20 @@ public class java_backend {
                 if ("pending".equals(status) || "approved".equals(status)) {
                     throw new SQLException("Request already exists");
                 }
-                // 如果是rejected状态，则更新为pending
+                //if rejected, update to pending
                 String updateSql = "UPDATE course_applications SET status = 'pending' WHERE student_id = ? AND c_id = ?";
                 PreparedStatement updateStmt = conn.prepareStatement(updateSql);
                 updateStmt.setString(1, student_id);
                 updateStmt.setString(2, c_id);
                 updateStmt.executeUpdate();
             } else {
-                // 检查时间冲突
+                //check time conflict
                 String conflictCourse = checkTimeConflict(conn, student_id, c_id);
                 if (conflictCourse != null) {
                     throw new SQLException("Time conflict with course: " + conflictCourse);
                 }
 
-                // 如果不存在，则插入新申请
+                //if no conflict, insert new request
                 String insertSql = "INSERT INTO course_applications (student_id, c_id, status) VALUES (?, ?, 'pending')";
                 PreparedStatement insertStmt = conn.prepareStatement(insertSql);
                 insertStmt.setString(1, student_id);
@@ -1137,7 +1160,7 @@ public class java_backend {
         }
     }
 
-    // 获取所有待处理的申请
+    //get pending requests
     public static List<Map<String, Object>> getPendingRequests() throws SQLException {
         Connection conn = null;
         PreparedStatement stmt = null;
@@ -1182,7 +1205,7 @@ public class java_backend {
         try {
             conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
 
-            // 首先通过id获取c_id
+            //use course_id to get c_id
             String getCidSql = "SELECT c_id FROM courses WHERE id = ?";
             stmt = conn.prepareStatement(getCidSql);
             stmt.setInt(1, course_id);
@@ -1199,7 +1222,7 @@ public class java_backend {
                 return new ArrayList<>();
             }
 
-            // 然后查询该课程的所有已批准的学生
+            //get students in selected course
             String sql = "SELECT s.* FROM students s " +
                         "INNER JOIN course_applications ca ON s.student_id = ca.student_id " +
                         "WHERE ca.c_id = ? AND ca.status = 'approved'";
@@ -1229,7 +1252,7 @@ public class java_backend {
         }
     }
 
-    // 新增：获取学生的所有课程状态
+    //get student's all courses
     public static List<Map<String, Object>> getStudentCourses(String student_id) throws SQLException {
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
             String sql = "SELECT c.*, ca.status " +
@@ -1258,25 +1281,24 @@ public class java_backend {
         }
     }
 
-    // 时间冲突检测辅助方法
-    // 检查新课程是否与学生已批准的课程时间冲突
+    //check time conflict
     private static String checkTimeConflict(Connection conn, String student_id, String c_id) throws SQLException {
-        // 获取新课程的时间
+        //get new course time
         String newCourseTimeSql = "SELECT time, name FROM courses WHERE c_id = ?";
         PreparedStatement newCourseStmt = conn.prepareStatement(newCourseTimeSql);
         newCourseStmt.setString(1, c_id);
         ResultSet newCourseRs = newCourseStmt.executeQuery();
 
         if (!newCourseRs.next()) {
-            return null; // 课程不存在
+            return null; //course doen't exist
         }
 
         String newCourseTime = newCourseRs.getString("time");
         if (newCourseTime == null || newCourseTime.trim().isEmpty()) {
-            return null; // 新课程没有时间信息，不检查冲突
+            return null; //if new course has no time, no conflict
         }
 
-        // 获取学生所有已批准的课程
+        //get approved courses
         String approvedCoursesSql = "SELECT c.c_id, c.name, c.time FROM courses c " +
                                    "INNER JOIN course_applications ca ON c.c_id = ca.c_id " +
                                    "WHERE ca.student_id = ? AND ca.status = 'approved'";
@@ -1284,7 +1306,7 @@ public class java_backend {
         approvedStmt.setString(1, student_id);
         ResultSet approvedRs = approvedStmt.executeQuery();
 
-        // 检查每个已批准课程的时间
+        //check all approved courses
         while (approvedRs.next()) {
             String approvedCourseTime = approvedRs.getString("time");
             String approvedCourseName = approvedRs.getString("name");
@@ -1297,24 +1319,24 @@ public class java_backend {
             }
         }
 
-        return null; // 没有冲突
+        return null; //no conflict
     }
 
-    // 检查两个时间段是否有重叠
-    // 支持的时间格式示例：
-    // "Mon 10:00-12:00" 或 "Monday 10:00-12:00"
-    // "Mon/Wed 10:00-12:00" (多天)
-    // "Mon 10:00-12:00, Wed 14:00-16:00" (多个时间段)
+    //check if two time slots overlap
+    //time format:
+    // "Mon 10:00-12:00" or "Monday 10:00-12:00"
+    // "Mon/Wed 10:00-12:00"
+    // "Mon 10:00-12:00, Wed 14:00-16:00"
     private static boolean hasTimeOverlap(String time1, String time2) {
         if (time1 == null || time2 == null || time1.trim().isEmpty() || time2.trim().isEmpty()) {
             return false;
         }
 
-        // 解析时间段
+        //parse time strings to time slots
         List<TimeSlot> slots1 = parseTimeSlots(time1);
         List<TimeSlot> slots2 = parseTimeSlots(time2);
 
-        // 检查任意两个时间段是否重叠
+        // check if any two time slots overlap
         for (TimeSlot slot1 : slots1) {
             for (TimeSlot slot2 : slots2) {
                 if (slot1.overlapsWith(slot2)) {
@@ -1326,27 +1348,27 @@ public class java_backend {
         return false;
     }
 
-    // 解析时间字符串为时间段列表
+    //parse time string to time slots
     private static List<TimeSlot> parseTimeSlots(String timeStr) {
         List<TimeSlot> slots = new ArrayList<>();
 
-        // 按逗号分割多个时间段
+        //split by comma
         String[] segments = timeStr.split(",");
 
         for (String segment : segments) {
             segment = segment.trim();
 
-            // 尝试匹配格式：Day(s) HH:MM-HH:MM
-            // 例如：Mon 10:00-12:00 或 Mon/Wed 10:00-12:00
+            // try format：Day(s) HH:MM-HH:MM
+            //Mon 10:00-12:00 or Mon/Wed 10:00-12:00
             String[] parts = segment.split("\\s+");
             if (parts.length >= 2) {
                 String dayPart = parts[0];
                 String timePart = parts[parts.length - 1];
 
-                // 解析星期几
+                //days
                 String[] days = dayPart.split("/");
 
-                // 解析时间范围
+                //time
                 String[] timeRange = timePart.split("-");
                 if (timeRange.length == 2) {
                     int startMinutes = parseTimeToMinutes(timeRange[0].trim());
@@ -1364,7 +1386,7 @@ public class java_backend {
         return slots;
     }
 
-    // 将时间字符串转换为分钟数（从午夜开始）
+    //parse time string to minutes
     private static int parseTimeToMinutes(String time) {
         try {
             String[] parts = time.split(":");
@@ -1374,12 +1396,12 @@ public class java_backend {
                 return hours * 60 + minutes;
             }
         } catch (NumberFormatException e) {
-            // 解析失败
+            //fail to parse
         }
         return -1;
     }
 
-    // 标准化星期几的表示
+    //normalize day
     private static String normalizeDay(String day) {
         day = day.toLowerCase();
         if (day.startsWith("mon")) return "mon";
@@ -1392,7 +1414,7 @@ public class java_backend {
         return day;
     }
 
-    // 时间段类
+    //time slot
     static class TimeSlot {
         String day;
         int startMinutes;
@@ -1405,13 +1427,13 @@ public class java_backend {
         }
 
         boolean overlapsWith(TimeSlot other) {
-            // 首先检查是否是同一天
+            //check if same day
             if (!this.day.equals(other.day)) {
                 return false;
             }
 
-            // 检查时间是否重叠
-            // 两个时间段重叠的条件：一个的开始时间在另一个的时间范围内，或者反之
+            // check if time overlap
+            // one starts before the other ends and one ends after the other starts
             return this.startMinutes < other.endMinutes && this.endMinutes > other.startMinutes;
         }
     }

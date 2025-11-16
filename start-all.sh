@@ -18,6 +18,7 @@ cd "$SCRIPT_DIR/backend"
 if [ ! -f "java_backend.class" ]; then
     echo "   编译 Java 代码..."
     javac -cp mysql-connector-j-9.5.0/mysql-connector-j-9.5.0.jar java_backend.java
+    echo "   ✓ 编译成功"
     if [ $? -ne 0 ]; then
         echo "✗ 编译失败"
         exit 1

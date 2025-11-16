@@ -1,10 +1,11 @@
 :root {
-  --primary: #ffb6c1;               /* main theme color */
+  --primary: #9c7bd9;               /* main theme color - purple */
   --primary-contrast: #fff;         /* text color on primary background */
-  --muted: #fff5f8;                 /* soft page background */
+  --muted: #f5f3ff;                 /* soft page background - light purple */
   --text: #3a3a3a;                  /* main text color */
-  --accent: #ff85a2;                /* accent buttons or highlights */
-  --border-light: rgba(255, 182, 193, 0.3);
+  --accent: #7c3aed;                /* accent buttons or highlights - darker purple */
+  --border-light: rgba(156, 123, 217, 0.3);
+  --success: #10b981;               /* green for success states like enrolled */
 }
 
 /* Base reset and typography */
@@ -39,7 +40,7 @@ body, html, #root {
   min-height: 200px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), #fff);
   border-radius: 16px;
-  box-shadow: 0 6px 24px rgba(255, 146, 170, 0.15);
+  box-shadow: 0 6px 24px rgba(124, 58, 237, 0.15);
   padding: 32px;
   text-align: center;
   border: 1px solid var(--border-light);
@@ -48,19 +49,19 @@ body, html, #root {
 }
 
 .card:hover {
-  box-shadow: 0 8px 32px rgba(255, 146, 170, 0.25);
+  box-shadow: 0 8px 32px rgba(124, 58, 237, 0.25);
 }
 
 /* Headings */
 h2 {
-  color: #8a2b45;
+  color: #5b21b6;
   margin-bottom: 16px;
   font-size: 1.8rem;
   font-weight: 600;
 }
 
 h3 {
-  color: #6b1f35;
+  color: #6b21a6;
   margin: 16px 0;
   font-size: 1.3rem;
   font-weight: 500;
@@ -70,7 +71,7 @@ p {
   margin: 8px 0 16px 0;
   font-size: 1rem;
   line-height: 1.5;
-  color: #6b1f35;
+  color: #6b21a6;
 }
 
 /* Centered button & form layout */
@@ -97,7 +98,7 @@ input[type="number"] {
 
 input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255, 133, 162, 0.2);
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.2);
 }
 
 /* Restore moderate button size (like before) */
@@ -110,7 +111,7 @@ button {
   font-size: 1rem; /* restored */
   border-radius: 8px; /* restored */
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(255, 105, 140, 0.15);
+  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.15);
   font-weight: 500;
   transition: all 0.18s ease;
 }
@@ -118,29 +119,39 @@ button {
 button:hover {
   background: var(--accent);
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(255, 105, 140, 0.25);
+  box-shadow: 0 6px 16px rgba(124, 58, 237, 0.25);
 }
 
 button.add {
   background: var(--accent);
 }
 
+/* Success state button for enrolled courses */
+button.enrolled, .status-enrolled {
+  background: var(--success);
+  color: white;
+}
+
+button.enrolled:hover {
+  background: #059669;
+}
+
 /* Links */
 .link {
-  color: #c43b63;
+  color: #7c3aed;
   text-decoration: underline;
   cursor: pointer;
 }
 
 .link:hover {
-  color: #a51c4a;
+  color: #5b21b6;
 }
 
 /* Tables */
 .table-container {
   max-height: 500px;
   overflow-y: auto;
-  border: 1px solid rgba(255, 182, 193, 0.2);
+  border: 1px solid rgba(156, 123, 217, 0.2);
   border-radius: 8px;
   margin: 16px 0;
 }
@@ -160,7 +171,7 @@ th, td {
 }
 
 th {
-  background: #fff0f3;
+  background: #f3f0ff;
   font-weight: 600;
   position: sticky;
   top: 0;
@@ -168,14 +179,14 @@ th {
 }
 
 tr:hover {
-  background: rgba(255, 182, 193, 0.05);
+  background: rgba(156, 123, 217, 0.05);
 }
 
 /* Scrollable list container */
 .scrollable-list {
   max-height: 500px;
   overflow-y: auto;
-  border: 1px solid rgba(255, 182, 193, 0.2);
+  border: 1px solid rgba(156, 123, 217, 0.2);
   border-radius: 8px;
   padding: 12px;
   margin: 16px 0;
@@ -244,7 +255,7 @@ li {
 
 .course-item, .student-item {
   background: #fff;
-  border: 1px solid rgba(255, 182, 193, 0.12);
+  border: 1px solid rgba(156, 123, 217, 0.12);
   padding: 10px;
   border-radius: 8px;
   display: flex;
