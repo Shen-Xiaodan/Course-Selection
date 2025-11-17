@@ -1054,7 +1054,7 @@ export default function App() {
     setStudents(prev => {
       const exists = prev.find(s => s.student_id === newStudent.student_id);
       if (exists) return prev;
-      return [...prev, { ...newStudent, selected: [] }]; // 确保 selected 数组初始化
+      return [...prev, { ...newStudent, selected: [] }]; // ensure selected array initialization
     });
   };
 

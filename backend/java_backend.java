@@ -983,14 +983,37 @@ public class java_backend {
 
     //delete course
     public static void deleteCourse(String c_id) throws SQLException {
-        //delete from course table
+        //delete from course table and related course applications (cascade delete)
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            String sql = "DELETE FROM courses WHERE c_id = ?";
-            PreparedStatement stmt = conn.prepareStatement(sql);
-            stmt.setString(1, c_id);
-            int affectedRows = stmt.executeUpdate();
-            if (affectedRows == 0) {
-                throw new SQLException("Deleting course failed, no rows affected.");
+            // Start transaction
+            conn.setAutoCommit(false);
+            
+            try {
+                // First delete all course applications for this course
+                String deleteApplicationsSql = "DELETE FROM course_applications WHERE c_id = ?";
+                PreparedStatement deleteAppStmt = conn.prepareStatement(deleteApplicationsSql);
+                deleteAppStmt.setString(1, c_id);
+                int applicationsDeleted = deleteAppStmt.executeUpdate();
+                System.out.println("Deleted " + applicationsDeleted + " course applications for course: " + c_id);
+                
+                // Then delete the course itself
+                String deleteCourseSql = "DELETE FROM courses WHERE c_id = ?";
+                PreparedStatement deleteCourseStmt = conn.prepareStatement(deleteCourseSql);
+                deleteCourseStmt.setString(1, c_id);
+                int coursesDeleted = deleteCourseStmt.executeUpdate();
+                
+                if (coursesDeleted == 0) {
+                    throw new SQLException("Deleting course failed, course not found: " + c_id);
+                }
+                
+                // Commit transaction
+                conn.commit();
+                System.out.println("Successfully deleted course " + c_id + " and all related applications");
+                
+            } catch (SQLException e) {
+                // Rollback transaction on error
+                conn.rollback();
+                throw e;
             }
         }
     }
@@ -1290,7 +1313,7 @@ public class java_backend {
         ResultSet newCourseRs = newCourseStmt.executeQuery();
 
         if (!newCourseRs.next()) {
-            return null; //course doen't exist
+            return null; //course doesn't exist
         }
 
         String newCourseTime = newCourseRs.getString("time");
@@ -1298,23 +1321,24 @@ public class java_backend {
             return null; //if new course has no time, no conflict
         }
 
-        //get approved courses
-        String approvedCoursesSql = "SELECT c.c_id, c.name, c.time FROM courses c " +
+        //get approved and pending courses (both can cause time conflicts)
+        String existingCoursesSql = "SELECT c.c_id, c.name, c.time, ca.status FROM courses c " +
                                    "INNER JOIN course_applications ca ON c.c_id = ca.c_id " +
-                                   "WHERE ca.student_id = ? AND ca.status = 'approved'";
-        PreparedStatement approvedStmt = conn.prepareStatement(approvedCoursesSql);
-        approvedStmt.setString(1, student_id);
-        ResultSet approvedRs = approvedStmt.executeQuery();
+                                   "WHERE ca.student_id = ? AND (ca.status = 'approved' OR ca.status = 'pending')";
+        PreparedStatement existingStmt = conn.prepareStatement(existingCoursesSql);
+        existingStmt.setString(1, student_id);
+        ResultSet existingRs = existingStmt.executeQuery();
 
-        //check all approved courses
-        while (approvedRs.next()) {
-            String approvedCourseTime = approvedRs.getString("time");
-            String approvedCourseName = approvedRs.getString("name");
-            String approvedCourseId = approvedRs.getString("c_id");
+        //check all approved and pending courses
+        while (existingRs.next()) {
+            String existingCourseTime = existingRs.getString("time");
+            String existingCourseName = existingRs.getString("name");
+            String existingCourseId = existingRs.getString("c_id");
+            String status = existingRs.getString("status");
 
-            if (approvedCourseTime != null && !approvedCourseTime.trim().isEmpty()) {
-                if (hasTimeOverlap(newCourseTime, approvedCourseTime)) {
-                    return approvedCourseName + " (" + approvedCourseId + ")";
+            if (existingCourseTime != null && !existingCourseTime.trim().isEmpty()) {
+                if (hasTimeOverlap(newCourseTime, existingCourseTime)) {
+                    return existingCourseName + " (" + existingCourseId + ") - " + status;
                 }
             }
         }

@@ -1,72 +1,72 @@
 #!/bin/bash
 
-# 一键启动前后端脚本
+# One-click startup script for frontend and backend
 
 echo "=========================================="
 echo "Course Selection System - Startup Script"
 echo "=========================================="
 echo ""
 
-# 获取脚本所在目录
+# Get script directory
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
-# 启动后端
-echo "1. 启动后端服务..."
+# Start backend
+echo "1. Starting backend service..."
 cd "$SCRIPT_DIR/backend"
 
-# 检查是否已编译
+# Check if already compiled
 if [ ! -f "java_backend.class" ]; then
-    echo "   编译 Java 代码..."
+    echo "   Compiling Java code..."
     javac -cp mysql-connector-j-9.5.0/mysql-connector-j-9.5.0.jar java_backend.java
-    echo "   ✓ 编译成功"
     if [ $? -ne 0 ]; then
-        echo "✗ 编译失败"
+        echo "✗ Compilation failed"
         exit 1
     fi
+    echo "   ✓ Compilation successful"
 fi
 
-echo "   启动 Java 服务器..."
+echo "   Starting Java server..."
 java -cp ".:mysql-connector-j-9.5.0/mysql-connector-j-9.5.0.jar" java_backend &
 BACKEND_PID=$!
-echo "✓ 后端服务已启动 (PID: $BACKEND_PID)"
+echo "✓ Backend service started (PID: $BACKEND_PID)"
 
-# 等待后端启动
+# Wait for backend to start
 sleep 2
 
-# 启动前端
+# Start frontend
 echo ""
-echo "2. 启动前端服务..."
+echo "2. Starting frontend service..."
 cd "$SCRIPT_DIR/frontend"
 
-# 检查依赖
+# Check dependencies
 if [ ! -d "node_modules" ]; then
-    echo "   安装依赖..."
+    echo "   Installing dependencies..."
     npm install
     if [ $? -ne 0 ]; then
-        echo "✗ 依赖安装失败"
+        echo "✗ Dependency installation failed"
         kill $BACKEND_PID
         exit 1
     fi
 fi
 
-echo "   启动 Vite 开发服务器..."
+echo "   Starting Vite development server..."
 npm run dev &
 FRONTEND_PID=$!
-echo "✓ 前端服务已启动 (PID: $FRONTEND_PID)"
+echo "✓ Frontend service started (PID: $FRONTEND_PID)"
 
 echo ""
 echo "=========================================="
-echo "✓ 所有服务已启动！"
+echo "✓ All services started!"
 echo "=========================================="
 echo ""
-echo "后端服务: http://localhost:8080"
-echo "前端应用: http://localhost:3000"
+echo "Backend service: http://localhost:8080"
+echo "Frontend application: http://localhost:3000"
 echo ""
-echo "按 Ctrl+C 停止所有服务"
+echo "Press Ctrl+C to stop all services"
 echo ""
 
-# 等待用户中断
-trap "kill $BACKEND_PID $FRONTEND_PID; echo '已停止所有服务'; exit 0" SIGINT
+# Wait for user interrupt
+trap "kill $BACKEND_PID $FRONTEND_PID; echo 'All services stopped'; exit 0" SIGINT
 
 wait
 
