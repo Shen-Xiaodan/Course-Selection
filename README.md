@@ -1,5 +1,5 @@
 # Course Selection System
-
+## Shen Xiaodan - 123090487
 A full-stack web application for course registration and management, developed as a project for CSC3170 Database Systems at CUHK-Shenzhen.
 
 ## Overview
