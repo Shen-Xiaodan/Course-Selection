@@ -1,12 +1,10 @@
 # Course Selection System
-## Shen Xiaodan - 123090487
-A full-stack web application for course registration and management, developed as a project for CSC3170 Database Systems at CUHK-Shenzhen.
-
+A full-stack web application for course registration and management, developed as a project for Database Systems Course
 ## Overview
 
 This Course Selection System is a comprehensive web application that enables students to browse and register for courses, while allowing administrators to manage courses and approve/reject enrollment requests. The system features real-time updates, time conflict detection, and a user-friendly interface.
 
-**Course:** CSC3170 - Database Systems
+**Course:** Database Systems
 **Institution:** The Chinese University of Hong Kong, Shenzhen
 
 ## Features
