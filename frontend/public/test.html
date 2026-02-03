@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>localStorage 功能测试</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+        }
+        h2 {
+            color: #666;
+            border-bottom: 2px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        .success {
+            color: #4CAF50;
+            font-weight: bold;
+        }
+        .error {
+            color: #f44336;
+            font-weight: bold;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .data-display {
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            max-height: 300px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-left: 4px solid #2196F3;
+            margin: 15px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>📦 课程选择系统 - localStorage 测试页面</h1>
+    
+    <div class="info">
+        <strong>说明：</strong>此页面用于测试 localStorage 功能是否正常工作。
+        打开浏览器开发者工具 (F12) 查看详细日志。
+    </div>
+
+    <div class="test-section">
+        <h2>1. 初始化检查</h2>
+        <button onclick="checkInitialization()">检查初始化</button>
+        <div id="init-result" class="data-display"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>2. 查看存储的数据</h2>
+        <button onclick="viewData('students')">查看学生</button>
+        <button onclick="viewData('admins')">查看管理员</button>
+        <button onclick="viewData('courses')">查看课程</button>
+        <button onclick="viewData('course_applications')">查看选课申请</button>
+        <div id="data-result" class="data-display"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>3. 功能测试</h2>
+        <button onclick="testStudentSignup()">测试学生注册</button>
+        <button onclick="testStudentLogin()">测试学生登录</button>
+        <button onclick="testAdminLogin()">测试管理员登录</button>
+        <button onclick="testAddCourse()">测试添加课程</button>
+        <div id="test-result" class="data-display"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>4. 数据管理</h2>
+        <button onclick="resetData()">重置所有数据</button>
+        <button onclick="exportData()">导出数据</button>
+        <button onclick="clearAll()">清空所有数据</button>
+        <div id="manage-result" class="data-display"></div>
+    </div>
+
+    <script>
+        // 检查初始化
+        function checkInitialization() {
+            const result = document.getElementById('init-result');
+            let html = '<h3>检查结果：</h3>';
+            
+            const keys = ['students', 'admins', 'courses', 'course_applications'];
+            let allGood = true;
+            
+            keys.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    const parsed = JSON.parse(data);
+                    html += `<p class="success">✓ ${key}: ${parsed.length} 条记录</p>`;
+                } else {
+                    html += `<p class="error">✗ ${key}: 未初始化</p>`;
+                    allGood = false;
+                }
+            });
+            
+            if (allGood) {
+                html += '<p class="success">✓ 所有数据已正确初始化！</p>';
+            } else {
+                html += '<p class="error">⚠ 请刷新页面重新初始化数据</p>';
+            }
+            
+            result.innerHTML = html;
+        }
+
+        // 查看数据
+        function viewData(key) {
+            const result = document.getElementById('data-result');
+            const data = localStorage.getItem(key);
+            
+            if (data) {
+                try {
+                    const parsed = JSON.parse(data);
+                    result.innerHTML = `<h3>${key} (${parsed.length} 条记录)：</h3>` +
+                                     `<pre>${JSON.stringify(parsed, null, 2)}</pre>`;
+                } catch (e) {
+                    result.innerHTML = `<p class="error">解析错误: ${e.message}</p>`;
+                }
+            } else {
+                result.innerHTML = `<p class="error">未找到 ${key} 数据</p>`;
+            }
+        }
+
+        // 测试学生注册
+        function testStudentSignup() {
+            const result = document.getElementById('test-result');
+            const students = JSON.parse(localStorage.getItem('students') || '[]');
+            
+            const testStudent = {
+                student_id: 'TEST' + Date.now(),
+                username: 'Test Student',
+                contact: 'test@test.com',
+                password: 'test123',
+                role: 'student'
+            };
+            
+            students.push(testStudent);
+            localStorage.setItem('students', JSON.stringify(students));
+            
+            result.innerHTML = `<p class="success">✓ 成功注册测试学生：${testStudent.student_id}</p>` +
+                             `<pre>${JSON.stringify(testStudent, null, 2)}</pre>`;
+        }
+
+        // 测试学生登录
+        function testStudentLogin() {
+            const result = document.getElementById('test-result');
+            const students = JSON.parse(localStorage.getItem('students') || '[]');
+            
+            if (students.length > 0) {
+                const student = students[0];
+                result.innerHTML = `<p class="success">✓ 找到学生账号</p>` +
+                                 `<p>学号: ${student.student_id}</p>` +
+                                 `<p>姓名: ${student.username}</p>`;
+            } else {
+                result.innerHTML = `<p class="error">✗ 没有学生账号，请先注册</p>`;
+            }
+        }
+
+        // 测试管理员登录
+        function testAdminLogin() {
+            const result = document.getElementById('test-result');
+            const admins = JSON.parse(localStorage.getItem('admins') || '[]');
+            
+            const admin = admins.find(a => a.admin_id === 'admin');
+            if (admin) {
+                result.innerHTML = `<p class="success">✓ 找到管理员账号</p>` +
+                                 `<pre>${JSON.stringify(admin, null, 2)}</pre>`;
+            } else {
+                result.innerHTML = `<p class="error">✗ 未找到默认管理员账号</p>`;
+            }
+        }
+
+        // 测试添加课程
+        function testAddCourse() {
+            const result = document.getElementById('test-result');
+            const courses = JSON.parse(localStorage.getItem('courses') || '[]');
+            
+            const newCourse = {
+                id: courses.length + 1,
+                c_id: 'TEST' + Date.now(),
+                name: 'Test Course',
+                credit: 3,
+                time: 'Mon 14:00-16:00',
+                location: 'Test Room'
+            };
+            
+            courses.push(newCourse);
+            localStorage.setItem('courses', JSON.stringify(courses));
+            
+            result.innerHTML = `<p class="success">✓ 成功添加测试课程</p>` +
+                             `<pre>${JSON.stringify(newCourse, null, 2)}</pre>`;
+        }
+
+        // 重置数据
+        function resetData() {
+            const result = document.getElementById('manage-result');
+            
+            // 清空现有数据
+            localStorage.clear();
+            
+            // 重新初始化
+            localStorage.setItem('students', JSON.stringify([]));
+            localStorage.setItem('admins', JSON.stringify([
+                {
+                    admin_id: 'admin',
+                    username: 'Administrator',
+                    contact: 'admin@cuhk.edu.cn',
+                    password: 'admin123',
+                    role: 'admin'
+                }
+            ]));
+            localStorage.setItem('courses', JSON.stringify([
+                {
+                    id: 1,
+                    c_id: 'CSC3170',
+                    name: 'Database Systems',
+                    credit: 3,
+                    time: 'Mon 14:00-16:00, Wed 14:00-16:00',
+                    location: 'TB101'
+                }
+            ]));
+            localStorage.setItem('course_applications', JSON.stringify([]));
+            
+            result.innerHTML = '<p class="success">✓ 数据已重置为初始状态</p>';
+        }
+
+        // 导出数据
+        function exportData() {
+            const result = document.getElementById('manage-result');
+            
+            const data = {
+                students: localStorage.getItem('students'),
+                admins: localStorage.getItem('admins'),
+                courses: localStorage.getItem('courses'),
+                course_applications: localStorage.getItem('course_applications')
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'course-data-backup.json';
+            a.click();
+            
+            result.innerHTML = '<p class="success">✓ 数据已导出为 JSON 文件</p>';
+        }
+
+        // 清空所有数据
+        function clearAll() {
+            if (confirm('确定要清空所有数据吗？此操作不可恢复！')) {
+                localStorage.clear();
+                document.getElementById('manage-result').innerHTML = 
+                    '<p class="error">⚠ 所有数据已清空，请刷新页面重新初始化</p>';
+            }
+        }
+
+        // 页面加载时自动检查
+        window.onload = function() {
+            console.log('=== localStorage 测试页面已加载 ===');
+            checkInitialization();
+        };
+    </script>
+</body>
+</html>
